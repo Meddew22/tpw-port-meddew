@@ -54,6 +54,8 @@ off. The "PS1" badge on the PlayStation rides is the tpw-mods PlayStation rides 
   does, what the port does and why.
 - Host code for another system goes under platform/ and launcher/, behind that system's macro.
 - Test aids stay out of a pull request.
+- The port's own code is under the GNU GPL version 3 or later ([LICENSE](LICENSE)); a pull request offers its code
+  under it. No files of the game, and nothing copied from them.
 - One concern per pull request, and one per commit.
 - Say in the pull request what you tested and on what: the edition and the system.
 - Naming order: Sim Theme Park (the US edition) is always named before Theme Park World (the European one) wherever

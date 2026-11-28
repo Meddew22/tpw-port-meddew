@@ -498,7 +498,16 @@ Thanks: samueleagle91 (spamaerie) made the Windows build. slappyhead first ran i
 - [CHANGELOG.md](CHANGELOG.md): what's new.
 - [FIXES.md](FIXES.md): every change from the Mac original.
 
-No license yet for the port's own code. Bundled:
+## License
+
+The port's own code is free software under the GNU General Public License, version 3 or (at your option) any later
+version (GPL-3.0-or-later); the full text is [LICENSE](LICENSE). That is the launcher, the platform layer, the port's
+fixes (overrides/), the tools, the tests, the installers and the build scripts. It does not cover the original game's
+code in the tpw-decomp submodule (a translation of the Mac program, which belongs to its rights holder, Electronic Arts,
+so no license is offered for it) or the game's data, which belong to EA. None of the game's data is in this repository:
+you use your own copy of the game. The mods in the mods/ submodule are GPL-3.0-or-later too ([tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods)).
+
+Bundled, each under its own license, every one of which allows its use in a GPL-3.0 program:
 
 - FFmpeg 9.0.2, LGPL 2.1+ (third_party/ffmpeg/COPYING.LGPLv2.1, NOTE.md). Built from source, so you can rebuild it.
 - SDL3 3.4.20, zlib 1.3.2 (zlib License), libjpeg 6b (IJG License). This software is based in part on the work of the

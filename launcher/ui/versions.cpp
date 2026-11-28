@@ -19,6 +19,7 @@ extern "C" {
 #endif
 
 #include "text.h"
+#include "theme.h"
 
 #ifndef TPW_STB_TRUETYPE_VERSION
 #error "CMakeLists.txt passes the stb headers' versions (TPW_STB_TRUETYPE_VERSION, TPW_STB_RECT_PACK_VERSION)"
@@ -75,6 +76,18 @@ std::vector<MadeWith> MadeWithRows(const Text& text) {
                         kLgpl});
 #endif
     return rows;
+}
+
+MadeWith PortLicense() {
+    return {kProductName, kLauncherVersion, "GNU GPL 3.0 or later",
+            "The port's own code (the launcher, the platform layer, the port's fixes, the tools and the installers) is "
+            "free software: you can redistribute it and/or modify it under the terms of the GNU General Public License "
+            "as published by the Free Software Foundation, either version 3 of the License, or (at your option) any "
+            "later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without "
+            "even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The license's full text "
+            "is the LICENSE file of the source, at github.com/ThemeParkWorldDecomp/tpw-port, and at gnu.org/licenses. "
+            "It does not cover the original game's code or data, which belong to Electronic Arts: none of the game's "
+            "data comes with the launcher, which plays your own copy of the game."};
 }
 
 }  // namespace tpw::ui

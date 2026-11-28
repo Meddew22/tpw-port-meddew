@@ -2592,9 +2592,9 @@ void LauncherUi::DrawGameData(const Rect& panel, const Rect& in, float top, floa
     }
 }
 
-// The Licenses box, over the About / Game Data box: each library the launcher and the game are built with (versions.h),
-// its version and license, and the notice its license asks to go with the program (the license's own text, compiled in),
-// scrolled. The text is wrapped once a width, and only the lines in view are drawn.
+// The Licenses box, over the About / Game Data box: the port's own license first (PortLicense), then each library the
+// launcher and the game are built with (versions.h), its version and license, and the notice its license asks to go with
+// the program (the license's own text, compiled in), scrolled. The text is wrapped once a width, and only the lines in view are drawn.
 void LauncherUi::DrawLicenses(const Rect& w) {
     canvas_.FillRound(w, 0, colour::kDim);
     const float pw = std::min(w.w - 2 * metric::kMargin, kAboutWidth), ph = w.h - 2 * metric::kMargin;
@@ -2608,8 +2608,8 @@ void LauncherUi::DrawLicenses(const Rect& w) {
     if (ui_.Button("licenses-close", {in.Right() - cw, y, cw, 36}, "Close", ButtonKind::Quiet)) licensesOpen_ = false;
     y += text_.LineHeight(style::kHeadline) + 8;
     y += text_.DrawWrapped(style::kSmall, in.x, y, in.w,
-                           "The launcher and the game are built with these libraries and fonts. Their licenses ask for "
-                           "these notices to go with every copy.",
+                           "The port's own license, then the libraries and fonts the launcher and the game are built "
+                           "with, whose licenses ask for these notices to go with every copy.",
                            colour::kInkSoft) +
          10;
 
@@ -2617,7 +2617,9 @@ void LauncherUi::DrawLicenses(const Rect& w) {
     if (licenseLines_.empty() || licenseWidth_ != textW) {
         licenseLines_.clear();
         licenseHeads_.clear();
-        for (const MadeWith& m : MadeWithRows(text_)) {
+        std::vector<MadeWith> rows = MadeWithRows(text_);
+        rows.insert(rows.begin(), PortLicense());
+        for (const MadeWith& m : rows) {
             for (const std::string& line : text_.Wrap(style::kSmallBold, m.name + " " + m.version + ": " + m.license, textW)) {
                 licenseLines_.push_back(line);
                 licenseHeads_.push_back(true);

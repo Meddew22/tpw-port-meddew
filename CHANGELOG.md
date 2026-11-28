@@ -14,6 +14,10 @@
 - Fixed a drop of text files that are no translation (English text, or the game's own files) saying nothing about them: the launcher now says why they were not added, and a program dropped on it (such as a translation's installer) is named, never run, with a note to unpack it first (tpw-port #128)
 - Fixed litter bins in the SimCoaster/TPI mod's worlds gathering more and more flies that no handyman ever cleared, until no other particle effect in the park could start: they now work as Theme Park World's bins do (the launcher converts the Theme Park Inc worlds again once; Thanks slappyhead, Pixus and Addable13)
 
+### Changes
+
+- tpw-port and tpw-mods are now open source under the GNU GPL, version 3 or later (the LICENSE file in each), and the launcher's Licenses box says so; the original game's code and data stay EA's, and you still use your own copy of the game (Thanks @Decidetto, tpw-port #138)
+
 ## 0.6.4 (2026-11-27)
 
 ### New Features

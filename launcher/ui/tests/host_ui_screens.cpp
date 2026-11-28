@@ -976,6 +976,18 @@ void CheckAboutRows(LauncherUi& ui) {
     has("FFmpeg", "GNU LESSER GENERAL PUBLIC LICENSE", "FFmpeg's notice carries the LGPL's text");
     has("FFmpeg", "github.com/ThemeParkWorldDecomp/tpw-port", "FFmpeg's notice says where the source is");
 #endif
+
+    // The port's own license (tpw-port #138): GPL-3.0-or-later, its warranty words, where its full text is, and that the
+    // original game's code and data are not covered. It is not one of the libraries.
+    const MadeWith port = PortLicense();
+    CheckEq(port.name, std::string(kProductName), "Licenses: the port's own license is the launcher's");
+    CheckEq(port.version, std::string(kLauncherVersion), "Licenses: the port's own license names the launcher's version");
+    CheckEq(port.license, std::string("GNU GPL 3.0 or later"), "Licenses: the port's own license");
+    for (const char* text : {"GNU General Public License", "either version 3 of the License, or (at your option) any later",
+                             "WITHOUT ANY WARRANTY", "LICENSE file", "github.com/ThemeParkWorldDecomp/tpw-port",
+                             "gnu.org/licenses", "Electronic Arts"})
+        Check(port.notice.find(text) != std::string::npos, std::string("Licenses: the port's notice has ") + text);
+    Check(find(kProductName) == nullptr, "Licenses: the port is not listed among the libraries");
 }
 
 std::vector<Shot> Shots() {
@@ -5288,8 +5300,10 @@ void CheckHeaderAndSizes(SDL_Renderer* renderer) {
         std::string all;
         for (const std::string& line : ui.LicensesLines()) all += line + "\n";
         for (const char* text : {"SDL", "zlib", "Independent JPEG Group", "libarchive", "liblzma", "stb_truetype",
-                                 "Fredoka", "Nunito", "SIL OPEN FONT LICENSE"})
+                                 "Fredoka", "Nunito", "SIL OPEN FONT LICENSE", "GPL", "WARRANTY", "Electronic Arts"})
             Check(all.find(text) != std::string::npos, what + ": the box has " + text);
+        Check(!ui.LicensesLines().empty() && ui.LicensesLines()[0].rfind(kProductName, 0) == 0,
+              what + ": the port's own license comes first");
 #if TPW_TEST_FFMPEG
         Check(all.find("GNU LESSER GENERAL PUBLIC LICENSE") != std::string::npos, what + ": the box has the LGPL's text");
 #endif

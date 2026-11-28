@@ -19,4 +19,8 @@ struct MadeWith {
 // The rows in the order the Licenses box shows them. FFmpeg is listed only in a build that plays the films (TPW_MOVIES).
 std::vector<MadeWith> MadeWithRows(const Text& text);
 
+// The port's own license, which the Licenses box shows first (tpw-port #138): its code is GPL-3.0-or-later, the full
+// text in LICENSE beside the source; the original game's code and data are EA's and not covered.
+MadeWith PortLicense();
+
 }  // namespace tpw::ui
