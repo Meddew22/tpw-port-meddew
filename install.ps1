@@ -87,12 +87,13 @@
 # versions changed.
 #
 # THE THEMEPARK COMMAND. Players start the game by typing themepark in any PowerShell or Command Prompt window.
-# DIR\bin\themepark.cmd starts DIR\build\tpw_launcher.exe (where the Update button is) and returns at once. Three
+# DIR\bin\themepark.cmd starts DIR\build\tpw_launcher.exe (where the Update button is) and returns at once. Four
 # arguments are different: `themepark update` runs this script from DIR\source in the foreground (-Update -Dir DIR, any
 # further options passed on, so `themepark update -Dev` follows main), with the progress view in the window, and first
 # refuses when a launcher is running (the Update button updates a running launcher; this run would fail at the switch
-# and would start a second one); `themepark --version` and `themepark --help` run the launcher in the foreground through
-# a pipe (it has no console of its own), so that its answer shows in the window. DIR\bin is
+# and would start a second one); `themepark uninstall` runs it the same way with -Uninstall -Dir DIR (UNINSTALLING
+# below; -All and -Yes passed on); `themepark --version` and `themepark --help` run the launcher in the foreground
+# through a pipe (it has no console of its own), so that its answer shows in the window. DIR\bin is
 # added to the user's Path (HKCU\Environment, no administrator rights), once, and Windows is told so that new windows
 # see it. Through irm | iex the script runs in the player's own window, so DIR\bin goes on that window's Path too and
 # themepark works there at once. At the end a new PowerShell, with the Path a new window gets, checks that it finds
@@ -112,19 +113,38 @@
 # application: launcher/installed_icon.h), so the shortcut shows the game's icon as soon as a game is imported, as the
 # taskbar does while the launcher runs. A shortcut of that name that points at some other program is left alone and
 # the player is told. The shortcut not being written never fails the run (the launcher is in place; the player is
-# told). There is no uninstall path: the player deletes the shortcut from the Start menu, and it comes back at the next
-# install or update. The step is "Adding STP/TPW Launcher to the Start menu", after the command and before the start;
+# told). -Uninstall removes it (UNINSTALLING below); one the player deletes by hand comes back at the next install or
+# update. The step is "Adding STP/TPW Launcher to the Start menu", after the command and before the start;
 # the progress view's row is startmenu. There are no application bundles on Windows: the game plays in the launcher's
 # own process, and nothing answers the two bundles the Mac launcher writes inside its build folder (Sim Theme Park.app
 # and Theme Park World.app; install.sh, THE APPLICATION), so the running check and Remove-Own have nothing more to see.
 #
 # SAFETY. No administrator rights, nothing written outside DIR but that Path entry and the Start menu shortcut (one
 # file, STP-TPW Launcher.lnk, in the user's own Programs folder, THE START MENU SHORTCUT above; the launcher is started
-# at the end, from DIR\build). The only folders deleted are DIR\build-next, DIR\build-prev and DIR\tools\MinGit (with
-# its .tmp), by Remove-Own below, which refuses any other name, an odd install folder and a link or junction. Nothing is
-# installed on the PC: a Git on the PATH is used as it is, and when there is none a portable Git (MinGit, the zip of a
-# pinned Git for Windows release, checked against its SHA-256 below) is fetched into DIR\tools\MinGit and run from
-# there. No winget, no setup program, no registry key, no Path entry for it; it goes with DIR.
+# at the end, from DIR\build). The only folders an install or update deletes are DIR\build-next, DIR\build-prev and
+# DIR\tools\MinGit (with its .tmp), by Remove-Own below, which refuses any other name, an odd install folder and a link
+# or junction; -Uninstall deletes what UNINSTALLING says and nothing else. Nothing is installed on the PC: a Git on the
+# PATH is used as it is, and when there is none a portable Git (MinGit, the zip of a pinned Git for Windows release,
+# checked against its SHA-256 below) is fetched into DIR\tools\MinGit and run from there. No winget, no setup program,
+# no registry key, no Path entry for it; it goes with DIR.
+#
+# UNINSTALLING. `themepark uninstall`, or -Uninstall (with -Dir DIR, or the default folder, or the install the Start
+# menu shortcut points at) for an install whose command is gone, removes what this script made and nothing else: the
+# Start menu shortcut when it points at DIR's launcher; DIR\bin in the user's Path (the rest of it as it was, of the
+# same kind) and in this window's; in DIR only the entries it puts there ($OwnEntries: source\, build\, bin\, tools\
+# and the files beside them), each as itself (a link or junction is removed, never followed; cmd's rd removes the ones
+# inside a folder without following them either), then DIR when that leaves it empty (anything else in it is kept and
+# named). It refuses a folder without the install's mark (.tpw-installer or channel.txt), a link or junction, a folder
+# Test-UnsafePath names, the launcher's data folder or a folder in it or holding it, and an install whose launcher is
+# running. It asks "Remove STP-TPW Launcher from DIR? [y/N]" unless -Yes; with nothing to answer it (a pipe, a CI) and
+# no -Yes, nothing is removed. The data folder (%APPDATA%\STP-TPW Launcher) is kept and named at the end, so that a new
+# install finds the games and saves; -All deletes it too after a second question (a link: only the link).
+# themepark.cmd leaves DIR (cd /d %SystemRoot%) and runs this script on a line that ends with exit /b, so that cmd
+# reads nothing more from the file this run deletes. What Windows keeps in use (a window whose current folder is in
+# DIR, as when themepark uninstall is typed there, or a file open in it) is left to a hidden Windows PowerShell started
+# at the end (Start-LaterRemoval), which removes it, then DIR when it is empty, once that ends (two minutes at most).
+# The output is plain mode's lines, the last RESULT ok uninstalled. The release's zip installs nothing: deleting its
+# folder removes it.
 #
 # Test hooks (for the maintainers' tests, not for players): TPW_INSTALL_REPO replaces the repository URL, and
 # TPW_INSTALL_STUB=1 puts a stand-in launcher in place of the download and the build (the installer's CI tests the
@@ -135,7 +155,7 @@
 # never writes the Start menu of the account it runs under. TPW_INSTALL_ANSWERS asks the install folder's question
 # whatever the console is (not with -Yes or the options that never ask), with the typed lines taken from it instead
 # of the keyboard: each answer ends with |, so "|" is Enter once and "D:\Games|" types D:\Games; when they run out the
-# run fails.
+# run fails. It answers -Uninstall's questions the same way ("y|n|"); set but empty, they find nothing to answer them.
 #
 # This file is plain ASCII on purpose: Windows PowerShell reads a file without a byte order mark as ANSI.
 
@@ -151,6 +171,8 @@ param(
     [switch]$NoLaunch,
     [switch]$Plain,
     [switch]$Yes,
+    [switch]$Uninstall,
+    [switch]$All,
     [switch]$Help,
     # anything else, refused below with a RESULT line
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
@@ -206,13 +228,17 @@ $TpwInstallCode = @(& {
         Write-Host '  -SwapAndLaunch   switch DIR\build-next in as DIR\build (the old one is kept as DIR\build-prev), then start it'
         Write-Host '  -WaitPid PID     with -SwapAndLaunch: first wait for that process (the running launcher) to exit'
         Write-Host '  -NoLaunch        do not start the launcher at the end'
-        Write-Host '  -Yes             do not ask anything: install in the default folder, or -Dir'
+        Write-Host '  -Yes             do not ask anything: install in the default folder, or -Dir (with -Uninstall: remove)'
+        Write-Host '  -Uninstall       remove the install (DIR, its themepark command and its Start menu shortcut); your games,'
+        Write-Host '                   saves and settings are kept (themepark uninstall does the same)'
+        Write-Host '  -All             with -Uninstall: also delete your games, saves and settings (it asks a second time)'
         Write-Host '  -Plain           one line per step and the build''s whole output, no colour, no redrawing (what a file gets)'
         Write-Host '  -Help            this text'
         Write-Host ''
         Write-Host 'After installing, type themepark in any PowerShell window to play, from any folder.'
         Write-Host 'Run the same line again, or type themepark update, to update. Both follow the newest release unless -Dev is'
         Write-Host "added each time; so does the launcher's Update button, which never adds -Dev."
+        Write-Host 'Type themepark uninstall to remove it.'
     }
 
     # ---- output: the lines the launcher reads (plain mode)
@@ -1019,7 +1045,7 @@ $TpwInstallCode = @(& {
     }
 
     # Deletes DIR\build-next, DIR\build-prev, DIR\tools\MinGit or DIR\tools\MinGit.tmp and nothing else. This is the
-    # only place the script deletes a folder.
+    # only place an install or update deletes a folder (-Uninstall: Remove-OwnEntry, UNINSTALLING).
     function Remove-Own([string]$name) {
         if (@('build-next', 'build-prev', 'tools\MinGit', 'tools\MinGit.tmp') -cnotcontains $name) { Fail "Internal error: this script never deletes `"$name`"." }
         if (Test-UnsafePath $Dir) { Fail "Internal error: refusing to delete inside `"$Dir`"." }
@@ -1589,13 +1615,15 @@ static class Stub {
             'rem   themepark             opens the launcher and returns at once',
             'rem   themepark update      updates this install to the newest release (themepark update -Dev: to main) in this',
             'rem                         window, by running the installer that came with it (source\install.ps1 -Update)',
+            'rem   themepark uninstall   removes this install, this command and the Start menu shortcut (source\install.ps1',
+            'rem                         -Uninstall); your games, saves and settings are kept unless -All is added',
             'rem   themepark --version   prints the launcher''s version in this window (--help: its options)',
             'rem Anything else is passed on to the launcher, which is opened detached. The installer (install.ps1) writes',
-            'rem this file. To remove the command, delete the install folder and remove its bin folder from your Path',
-            'rem (Settings, search for "environment variables for your account").',
+            'rem this file.',
             'setlocal',
             'set "TPW_DIR=%~dp0.."',
             'if /i "%~1"=="update" goto update',
+            'if /i "%~1"=="uninstall" goto uninstall',
             'if not exist "%TPW_DIR%\build\tpw_launcher.exe" goto missing',
             'if /i "%~1"=="--version" goto show',
             'if /i "%~1"=="--help" goto show',
@@ -1629,6 +1657,22 @@ static class Stub {
             'exit /b 1',
             ':running',
             'echo themepark: the launcher is running. Quit it, or press its Update button, then run themepark update again.',
+            'exit /b 1',
+            ':uninstall',
+            'if not exist "%TPW_DIR%\source\install.ps1" goto noremover',
+            'set "TPW_ARGS="',
+            ':moreu',
+            'shift',
+            'if "%~1"=="" goto rununinstall',
+            'set "TPW_ARGS=%TPW_ARGS% %1"',
+            'goto moreu',
+            ':rununinstall',
+            'rem the run deletes this file, and cmd reads a batch file again after each command (exit /b too, which then',
+            'rem fails): (goto) ends this file''s part first, and the rest of the line, already read, runs on its own, out of',
+            'rem the install folder, and ends with the installer''s exit code',
+            '(goto) 2>nul & cd /d "%SystemRoot%" & powershell -NoProfile -ExecutionPolicy Bypass -File "%TPW_DIR%\source\install.ps1" -Uninstall -Dir "%TPW_DIR%" %TPW_ARGS%',
+            ':noremover',
+            'echo themepark: there is no installer in "%TPW_DIR%\source". Run the README''s uninstall line with -Dir "%TPW_DIR%" added.',
             'exit /b 1'
         ) -join "`r`n") + "`r`n"
         try {
@@ -2143,11 +2187,289 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
         Finish-Ok $St.Version
     }
 
+    # ---- uninstall (-Uninstall, themepark uninstall: UNINSTALLING above)
+
+    # What this script puts in DIR (the install's, a run's scratch files and the stand-in launcher's record in a test),
+    # and nothing else: anything not on the list is kept, and DIR with it. The marks come last, so that a run stopped
+    # half way leaves a folder that is still known as an install.
+    $OwnEntries = @('source', 'build', 'build-next', 'build-prev', 'bin', 'tools', 'last-build.log', 'icon.ico',
+                    'themepark-check.txt', 'stub-launch.txt', 'channel.txt.tmp', 'channel.txt', '.tpw-installer')
+
+    # True when a [y/N] question can be answered: the test hook's answers, or a person at a console.
+    function Test-CanAsk {
+        if ($null -ne $Answers) { return $true }
+        if ($env:CI) { return $false }
+        if (-not [Environment]::UserInteractive) { return $false }
+        try { if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false } } catch { return $false }
+        return $true
+    }
+
+    # Asks QUESTION (a [y/N] one); true on a yes. -Yes answers yes without asking. When nothing can answer (the test
+    # hook's answers ran out, no console) it is a no, and $St.NoAnswer is set.
+    function Read-YesNo([string]$question) {
+        if ($Yes) {
+            Write-Host "$question yes (-Yes)"
+            return $true
+        }
+        $reply = $null
+        if ($null -ne $Answers) {
+            if ($Answers.Count -gt 0) {
+                $reply = [string]$Answers.Dequeue()
+                Write-Host "$question $reply"
+            }
+        } elseif (Test-CanAsk) {
+            Write-Host -NoNewline "$question "
+            try { $reply = Read-Host } catch { $reply = $null }
+        }
+        if ($null -eq $reply) {
+            $St.NoAnswer = $true
+            return $false
+        }
+        return ($reply.Trim() -match '^(y|yes)$')
+    }
+
+    # cmd's rd /s /q on the folder PATH, its name passed in a variable so that no character of it means anything to cmd.
+    # rd copes with deeper paths than Remove-Item does in Windows PowerShell, and removes the links and junctions inside
+    # the folder without following them.
+    function Remove-Tree([string]$path) {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $psi.Arguments = '/d /c rd /s /q "%TPW_RD%"'
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.WorkingDirectory = $env:SystemRoot
+        $psi.EnvironmentVariables['TPW_RD'] = $path
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $null = $p.StandardOutput.ReadToEnd()
+        $null = $p.StandardError.ReadToEnd()
+        $p.WaitForExit()
+    }
+
+    # Removes DIR\NAME, one of $OwnEntries, as itself: a link or junction is removed and never followed, a folder is
+    # deleted with what it holds (Remove-Tree). True when it is gone.
+    function Remove-OwnEntry([string]$name) {
+        if ($OwnEntries -cnotcontains $name) { Fail "Internal error: this script never deletes `"$name`"." }
+        $target = Join-Path $Dir $name
+        $item = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item) { return $true }
+        try {
+            if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                if ($item.PSIsContainer) { [System.IO.Directory]::Delete($target) } else { [System.IO.File]::Delete($target) }
+            } elseif ($item.PSIsContainer) {
+                Remove-Tree $target
+            } else {
+                [System.IO.File]::Delete($target)
+            }
+        } catch {}
+        return ($null -eq (Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue))
+    }
+
+    # The deferred step: a hidden Windows PowerShell, detached and in the Windows folder (so that it holds nothing in DIR
+    # itself), that tries every second for two minutes to remove the entries NAMES of DIR as Remove-OwnEntry does, then
+    # DIR when it is empty, and stops once DIR is gone. False when it could not be started.
+    function Start-LaterRemoval([string[]]$names) {
+        $list = @($names | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ', '
+        $text = @"
+`$d = '$($Dir -replace "'", "''")'
+foreach (`$i in 1..120) {
+    Start-Sleep -Seconds 1
+    foreach (`$n in @($list)) {
+        `$t = Join-Path `$d `$n
+        `$item = Get-Item -LiteralPath `$t -Force -ErrorAction SilentlyContinue
+        if (`$null -eq `$item) { continue }
+        try {
+            if (`$item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                if (`$item.PSIsContainer) { [System.IO.Directory]::Delete(`$t) } else { [System.IO.File]::Delete(`$t) }
+            } elseif (`$item.PSIsContainer) {
+                `$psi = New-Object System.Diagnostics.ProcessStartInfo
+                `$psi.FileName = Join-Path `$env:SystemRoot 'System32\cmd.exe'
+                `$psi.Arguments = '/d /c rd /s /q "%TPW_RD%"'
+                `$psi.UseShellExecute = `$false
+                `$psi.CreateNoWindow = `$true
+                `$psi.WorkingDirectory = `$env:SystemRoot
+                `$psi.EnvironmentVariables['TPW_RD'] = `$t
+                [System.Diagnostics.Process]::Start(`$psi).WaitForExit()
+            } else {
+                [System.IO.File]::Delete(`$t)
+            }
+        } catch {}
+    }
+    try { [System.IO.Directory]::Delete(`$d) } catch {}
+    if (-not (Test-Path -LiteralPath `$d)) { exit 0 }
+}
+exit 1
+"@
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($text))
+        try {
+            Start-Process -FilePath (Get-WindowsPowerShell) -ArgumentList '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded `
+                -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -ErrorAction Stop | Out-Null
+            return $true
+        } catch { return $false }
+    }
+
+    # The Start menu shortcut, when it points at DIR's launcher.
+    function Remove-InstallShortcut {
+        $programs = Get-ProgramsFolder
+        $lnk = ''
+        $target = ''
+        if ($programs) { $lnk = Join-Path $programs $ShortcutName }
+        if ($lnk -and (Test-Path -LiteralPath $lnk -PathType Leaf)) {
+            try { $target = [string](New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath } catch {}
+        }
+        if (-not $target -or $target -ine (Join-Path $Dir 'build\tpw_launcher.exe')) {
+            Info 'There is no Start menu shortcut of this install.'
+            return
+        }
+        try {
+            Remove-Item -LiteralPath $lnk -Force -ErrorAction Stop
+            Info "Removed $lnk"
+        } catch { Say "Couldn't remove the Start menu shortcut $lnk." }
+    }
+
+    # DIR\bin out of the user's Path (the rest of it as it was, of the same kind) and out of this window's.
+    function Remove-UserPath {
+        $bin = Join-Path $Dir 'bin'
+        $removed = $false
+        try {
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+            if ($null -ne $key) {
+                try {
+                    $value, $kind = Get-UserPath $key
+                    $entries = @($value -split ';' | Where-Object { $_ })
+                    $kept = @($entries | Where-Object { -not (Test-SameFolder $_ $bin) })
+                    if ($kept.Count -ne $entries.Count) {
+                        if ($kept.Count) { $key.SetValue('Path', ($kept -join ';'), $kind) } else { $key.DeleteValue('Path', $false) }
+                        $removed = $true
+                    }
+                } finally { $key.Close() }
+            }
+        } catch { Say "Couldn't remove $bin from your Path." }
+        if ($removed) {
+            Info "Removed $bin from your Path."
+            Send-EnvironmentChange
+        } else {
+            Info "$bin is not on your Path."
+        }
+        if ($env:Path) { $env:Path = @($env:Path -split ';' | Where-Object { $_ -and -not (Test-SameFolder $_ $bin) }) -join ';' }
+    }
+
+    function Invoke-Uninstall {
+        foreach ($o in @(@([bool]$Dev, '-Dev'), @([bool]$Stable, '-Stable'), @([bool]$Update, '-Update'), @([bool]$Stage, '-Stage'),
+                         @([bool]$SwapAndLaunch, '-SwapAndLaunch'), @([bool]$WaitPid, '-WaitPid'), @([bool]$NoLaunch, '-NoLaunch'))) {
+            if ($o[0]) { Fail "$($o[1]) does not go with -Uninstall." }
+        }
+        $data = [System.IO.Path]::GetFullPath((Join-Path $env:APPDATA 'STP-TPW Launcher')).TrimEnd('\')
+        $default = [System.IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'STP-TPW-Launcher')).TrimEnd('\')
+        if (-not $Dir) {
+            if (Test-Ours $default) {
+                $Dir = $default
+            } else {
+                $found = Find-ShortcutInstall
+                if (-not $found) { Fail "There is no install in $default (-Dir names another folder)." }
+                $Dir = $found
+                Say "Found the install in $found (the Start menu shortcut points at it)."
+            }
+        }
+        $Dir = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $Dir)).TrimEnd('\')
+        if (Test-UnsafePath $Dir) { Fail "Not removing `"$Dir`": it is not an install folder." }
+        if (Test-Link $Dir) { Fail "$Dir is a link, not an install folder, so nothing was removed." }
+        if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { Fail "There is no install in $Dir." }
+        if (-not (Test-Ours $Dir)) { Fail "$Dir is not an install made by this script, so nothing was removed." }
+        # never the data folder, a folder in it or a folder that holds it
+        if (Test-Inside $Dir $data) { Fail "$Dir is the launcher's data folder or in it, so nothing was removed." }
+        if (Test-Inside $data $Dir) { Fail "$Dir holds the launcher's data folder, so nothing was removed." }
+        $builds = @('build', 'build-next', 'build-prev') | ForEach-Object { Join-Path $Dir $_ }
+        $running = @(Get-Process -Name tpw_launcher -ErrorAction SilentlyContinue | Where-Object {
+            $exe = $_.Path
+            $exe -and @($builds | Where-Object { Test-Inside $exe $_ }).Count
+        } | ForEach-Object { $_.Id })
+        if ($running.Count) { Fail "The launcher of this install is running (process $($running -join ' ')). Quit it, then run this again." }
+
+        # the questions, all asked before anything is removed
+        $St.NoAnswer = $false
+        $removeData = $false
+        if (Read-YesNo "Remove STP-TPW Launcher from $Dir? [y/N]") {
+            if (-not $All) {
+                $ok = $true
+            } else {
+                $ok = Read-YesNo "Also delete your games, saves and settings in $data? This cannot be undone. [y/N]"
+                $removeData = $ok
+            }
+        } else { $ok = $false }
+        if (-not $ok) {
+            if ($St.NoAnswer) { Fail 'Nothing was removed: there is no console to answer the question. Add -Yes to remove it without asking.' }
+            if ($All) { Say 'Without -All the install is removed and your games, saves and settings are kept.' }
+            Fail 'Nothing was removed.'
+        }
+        # a window whose current folder is in DIR (the line run there) is moved out, so that it does not keep DIR
+        if (Test-Inside (Get-Location -PSProvider FileSystem).ProviderPath $Dir) { Set-Location -LiteralPath $env:USERPROFILE }
+        $St.StepTotal = 3
+        if ($removeData) { $St.StepTotal = 4 }
+
+        Step 'Removing STP/TPW Launcher from the Start menu'
+        Remove-InstallShortcut
+
+        Step 'Removing the themepark command'
+        Remove-UserPath
+
+        Step 'Removing the install folder'
+        $left = @($OwnEntries | Where-Object { -not (Remove-OwnEntry $_) })
+        # a file something has open for a moment (an antivirus scan, the search index): tried again for 5 seconds
+        foreach ($i in 1..10) {
+            if ($left.Count -eq 0) { break }
+            Start-Sleep -Milliseconds 500
+            $left = @($left | Where-Object { -not (Remove-OwnEntry $_) })
+        }
+        try { [System.IO.Directory]::Delete($Dir) } catch {}
+        if (-not (Test-Path -LiteralPath $Dir)) {
+            Info "Removed $Dir"
+        } else {
+            $foreign = @(Get-ChildItem -LiteralPath $Dir -Force -ErrorAction SilentlyContinue | Where-Object { $OwnEntries -notcontains $_.Name })
+            if ($foreign.Count) {
+                Say "These were not made by this installer, so they were kept, and $Dir with them:"
+                foreach ($f in $foreign) { Say "  $($f.FullName)" }
+            }
+            if ($left.Count -or -not $foreign.Count) {
+                if (-not (Start-LaterRemoval $left)) { Fail "Some of $Dir could not be removed. Close anything using it and run this again." }
+                Say "Windows still has some of $Dir in use (a window whose current folder is in it, or a program with a file"
+                Say 'open there): it is removed as soon as that ends. If it is still there in a few minutes, delete it.'
+            }
+        }
+
+        if ($removeData) {
+            Step 'Deleting your games, saves and settings'
+            $item = Get-Item -LiteralPath $data -Force -ErrorAction SilentlyContinue
+            if ($null -eq $item) {
+                Say "There was no data folder ($data)."
+            } elseif ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                try {
+                    if ($item.PSIsContainer) { [System.IO.Directory]::Delete($data) } else { [System.IO.File]::Delete($data) }
+                } catch { Fail "Couldn't remove the link $data." }
+                Say "Removed the link $data (the folder it points to is kept)."
+            } else {
+                Remove-Tree $data
+                if (Test-Path -LiteralPath $data) { Fail "Couldn't delete $data. Close anything using it and run this again." }
+                Say "Deleted $data."
+            }
+            Say 'STP/TPW Launcher is removed, with your games, saves and settings.'
+        } else {
+            Say "STP/TPW Launcher is removed. Your games, saves and settings are kept in $data,"
+            Say 'where a new install finds them. To remove them too, delete that folder, or run this again with -All.'
+        }
+        Say 'New windows have no themepark command (this one may still know it until it is closed).'
+        Finish-Ok 'uninstalled'
+    }
+
     # ---- main
 
     try {
         if ($Help) { Show-Usage; $St.Done = $true; return 0 }
         if ($Rest) { Fail "Unknown option $($Rest -join ' ') (-Help lists them)." }
+        # an uninstall is plain mode's lines and its questions, never the progress view
+        if ($Uninstall) { Invoke-Uninstall; return 0 }
+        if ($All) { Fail '-All goes with -Uninstall.' }
         Start-Ui
         if ($Stage -and -not $Update) { Fail '-Stage goes with -Update.' }
         if ($SwapAndLaunch -and $Update) { Fail '-SwapAndLaunch does not go with -Update.' }

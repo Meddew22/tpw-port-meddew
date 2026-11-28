@@ -8,6 +8,7 @@
 - A dropped translation's language is now also read from its letters for Polish, Czech, Hungarian, Romanian, Greek and Turkish, beside Russian, Ukrainian, Belarusian and Bulgarian; one that is not clear is still named by you (tpw-port #128)
 - Linux: the launcher is now also a single AppImage file on the release page, with nothing to install: download STP-TPW-Launcher-0.6.5-x86_64.AppImage, make it executable (chmod +x) and run it; it runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer and keeps your games, saves and settings in the same folder as the other Linux launchers (Thanks @mrdeathjr28, tpw-port #136)
 - Windows: the install command now asks where to install the launcher, as Windows installers do: press Enter for the usual folder or type another one (anywhere you can write without administrator rights). Running it again, `themepark update` and the launcher's Update button keep using the folder you chose
+- Uninstalling: `themepark uninstall` removes the launcher installed by the install command (its folder, the `themepark` command and the Start menu, Applications or menu entry) after asking you, on Windows, macOS and Linux, and the Flatpak's too. Your games, saves and settings are kept for a new install unless you add `--all` (`-All` on Windows). The README has the line for an install whose command is gone
 
 ### Bug Fixes
 

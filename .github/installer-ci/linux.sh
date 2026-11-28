@@ -13,7 +13,7 @@
 # manager: as root, or with a sudo that asks no password, as on a CI runner).
 #
 # Cases: fresh shells legacy rerun updater dev tags refusals paths packages compiler buildfail interrupt interrupt_first
-#   flatpak
+#   flatpak uninstall
 #   packages_real  the package step for real: the build's packages installed with the system's package manager
 #   real     one real build, from a local tag of the CI checkout (needs TPW_CI_SOURCE: the checkout to take); with
 #            TPW_CI_UPDATE=1, then the launcher's Update button's run against a newer local tag (a second build)
@@ -123,12 +123,12 @@ check_new_shell() { # DIR VERSION [SHELL]
 }
 
 # themepark ARGS... typed in a new terminal window (a login shell with a bare environment, plus what the fake build
-# needs), from another folder: the output in OUT, the exit code in RC. For themepark update, which runs the installer in
-# source/ in the window.
+# needs), from another folder (RUN_CWD, default /): the output in OUT, the exit code in RC. For themepark update, which
+# runs the installer in source/ in the window.
 run_themepark() { # OUT ARGS...
     local out=$1
     shift
-    (cd / && env -i HOME="$HOME" USER="${USER:-}" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    (cd "${RUN_CWD:-/}" && env -i HOME="$HOME" USER="${USER:-}" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin \
         TPW_INSTALL_HOME="$TPW_INSTALL_HOME" TPW_INSTALL_REPO="$TPW_INSTALL_REPO" \
         TPW_INSTALL_PACKAGES="${TPW_INSTALL_PACKAGES:-}" TPW_FAKE_SLEEP="$TPW_FAKE_SLEEP" GIT_CONFIG_COUNT=1 \
         GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always GIT_TERMINAL_PROMPT=0 \
@@ -168,6 +168,15 @@ check_entry() { # DIR VERSION [ICON]
         (cd "$path" && "$exe" </dev/null >/dev/null 2>&1) || bad "the entry's program did not run"
         wait_for_count "$1" "STP/TPW Launcher v$2 args= cwd=$1" "$before" || bad "the entry did not start the launcher of $1"
     fi
+}
+
+# The uninstall case's (common.sh): the menu entry of DIR, and none left, nor an icon.
+check_menu() { check_entry "$@"; }
+menu_gone() {
+    local apps=${TPW_INSTALL_APPS:-$APPS} png
+    [ ! -e "$apps/stp-tpw-launcher.desktop" ] || bad "the menu entry is still in $apps"
+    png=$(ls "$(dirname "$apps")"/icons/hicolor/*/apps/stp-tpw-launcher.png 2>/dev/null)
+    [ -z "$png" ] || bad "an icon is still there: $png"
 }
 
 # A PATH that holds only links to the commands the installer and the fake build need, minus the ones named: a Linux
@@ -868,16 +877,18 @@ case_packages_real() {
 # The Flatpak install (--flatpak), with a stand-in for flatpak (TPW_INSTALL_FLATPAK) and a bundle file of nothing
 # (TPW_INSTALL_BUNDLE): its own themepark command in ~/.local/bin and its own PATH line, the source install's options
 # refused, an update that writes no PATH line, and an install from source beside it.
-case_flatpak() {
-    new_case flatpak
+# A stand-in for flatpak in the case's folder (TPW_INSTALL_FLATPAK), which logs each call in flatpak-log and keeps the
+# installed version in flatpak-installed, and the bundle it installs (TPW_INSTALL_BUNDLE).
+fake_flatpak() {
     cat >"$C/flatpak" <<EOF
 #!/bin/sh
 echo "flatpak \$*" >>"$C/flatpak-log"
 case "\$1" in
     --default-arch) echo x86_64 ;;
     remote-add) ;;
-    info) [ -e "$C/flatpak-installed" ] ;;
+    info) [ -e "$C/flatpak-installed" ]; exit ;;
     install) echo 0.0.7 >"$C/flatpak-installed"; echo "Installing (a stand-in)" ;;
+    uninstall) rm -f "$C/flatpak-installed"; echo "Uninstalling (a stand-in)" ;;
     run) shift 2; [ "\${1:-}" = --version ] && printf 'STP/TPW Launcher v%s\nbuild: flatpak\n' "\$(cat "$C/flatpak-installed")" ;;
 esac
 exit 0
@@ -885,6 +896,11 @@ EOF
     chmod 755 "$C/flatpak"
     : >"$C/bundle.flatpak"
     export TPW_INSTALL_FLATPAK="$C/flatpak" TPW_INSTALL_BUNDLE="$C/bundle.flatpak"
+}
+
+case_flatpak() {
+    new_case flatpak
+    fake_flatpak
     run_line "$C/o1" --flatpak --no-launch
     ok_run "$C/o1" 0.0.7
     expect_in "$C/flatpak-log" "flatpak install --user -y --noninteractive --reinstall --bundle $C/bundle.flatpak"
@@ -929,6 +945,44 @@ EOF
     expect_text "$C/o5" '--flatpak'
     # shellcheck disable=SC2088  # the ~ is the text
     expect_text "$C/o5" '~/.local/share/STP-TPW-Launcher'
+}
+
+# The uninstall case's last part (common.sh): the Flatpak install's, with the stand-in for flatpak. Refused with no
+# answer possible, then flatpak uninstall --user (the data kept), the command and its PATH lines gone; again with --all,
+# which adds --delete-data; nothing left to remove after. The source install's --uninstall names the Flatpak's.
+uninstall_more() {
+    local app=io.github.ThemeParkWorldDecomp.Launcher f
+    new_case uninstall-flatpak
+    fake_flatpak
+    run_line "$C/o1" --flatpak --no-launch
+    ok_run "$C/o1" 0.0.7
+    expect_text "$H/.local/bin/themepark" 'sh -s -- --flatpak --uninstall'
+    TPW_INSTALL_ANSWERS='' run_line "$C/o2" --flatpak --uninstall
+    fail_run "$C/o2" 'there is no terminal to answer the question'
+    [ -e "$C/flatpak-installed" ] && [ -f "$H/.local/bin/themepark" ] || bad "a refused uninstall removed the Flatpak"
+    run_line "$C/o2" --uninstall --yes
+    fail_run "$C/o2" 'There is no install in'
+    expect_text "$C/o2" 'The Flatpak install is removed by themepark uninstall, or by this script with --flatpak --uninstall.'
+    run_line "$C/o2" --flatpak --uninstall --no-launch
+    fail_run "$C/o2" '^RESULT fail --no-launch does not go with --uninstall\.$'
+    run_line "$C/o3" --flatpak --uninstall --yes
+    ok_run "$C/o3" uninstalled
+    expect_in "$C/flatpak-log" "flatpak uninstall --user -y --noninteractive $app"
+    [ ! -e "$C/flatpak-installed" ] || bad "the Flatpak is still installed"
+    [ ! -e "$H/.local/bin/themepark" ] || bad "the Flatpak's themepark command is still there"
+    for f in .profile .bashrc; do
+        expect_eq "the Flatpak's lines in $f" "$(grep -cF "the Flatpak's themepark command" "$H/$f")" 0
+    done
+    expect_text "$C/o3" "Your games, saves and settings are kept in $H/.var/app/$app"
+    no_command
+    run_line "$C/o4" --flatpak --no-launch
+    ok_run "$C/o4" 0.0.7
+    TPW_INSTALL_ANSWERS='y|y|' run_line "$C/o5" --flatpak --uninstall --all
+    ok_run "$C/o5" uninstalled
+    expect_in "$C/flatpak-log" "flatpak uninstall --user -y --noninteractive --delete-data $app"
+    [ ! -e "$H/.local/bin/themepark" ] || bad "the Flatpak's themepark command is still there after --all"
+    run_line "$C/o6" --flatpak --uninstall --yes
+    fail_run "$C/o6" "The Flatpak $app is not installed for this user"
 }
 
 # The real build, from a local tag in the CI checkout: TPW_CI_SOURCE is the checkout (a git working tree of tpw-port).
@@ -1080,7 +1134,7 @@ case_public() {
 main() {
     if [ $# -eq 0 ]; then
         set -- fresh shells legacy rerun updater dev tags refusals paths packages compiler buildfail interrupt interrupt_first \
-            flatpak
+            flatpak uninstall
     fi
     run_cases "$@"
 }

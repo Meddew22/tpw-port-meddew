@@ -238,6 +238,26 @@ Mac keys. Windows and Linux: Option is Alt, Control is Ctrl. Tried: checked in p
 - Off: Settings, Check for updates. Once: `tpw_launcher --check-updates`.
 - The game never needs the internet.
 
+### Uninstalling
+
+Type `themepark uninstall` in a new PowerShell or Terminal window. It asks first (add `-Yes` on Windows, `--yes` on
+macOS / Linux, to skip that) and removes the install folder, the `themepark` command and the Start menu, Applications
+or menu entry. Your games, saves and settings stay in the data folder (below), where a new install finds them. To
+delete them too, add `-All` (Windows) or `--all`: it asks a second time.
+
+If the `themepark` command is gone:
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1))) -Uninstall
+```
+
+```bash
+curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+Add `-Dir FOLDER` / `--dir FOLDER` for an install in another folder. Flatpak: `themepark uninstall` too. The AppImage
+and the release page's zip and tar.gz install nothing: delete the file or folder.
+
 ## What you need
 
 - macOS 11+ with `xcode-select --install`, Windows 10/11 64-bit (Arm: 11), or Linux x86-64 with OpenGL or Vulkan.

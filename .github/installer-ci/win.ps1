@@ -14,7 +14,7 @@
 # `irm ... | iex` does (Invoke-Line), and as a file in a new Windows PowerShell, as the launcher's updater does
 # (Invoke-File). Stopping a run in the middle ends the whole process tree (taskkill /T), as the updater does.
 #
-# Cases: fresh legacy rerun updater dev tags refusals paths missing nogit buildfail interrupt interrupt_first tui winpath
+# Cases: fresh legacy rerun updater dev tags refusals paths missing nogit buildfail interrupt interrupt_first tui winpath uninstall
 #   real     one real build, from a local tag of the CI checkout (needs TPW_CI_SOURCE: the checkout to take)
 #   public   the one-liner a player runs, against the newest real release (manual workflow only)
 #   shots    the same install, then pictures of the screen: PowerShell in front, themepark typed, the launcher's window
@@ -1986,7 +1986,7 @@ function Invoke-Case_winpath {
     Expect-Text $out 'Already up to date: version 0.0.3.'
     Expect-Text $out "Found the install in $custom"
     if (Test-Path -LiteralPath $script:Dir) { Bad 'the default folder was made' }
-    # removed by hand, as themepark.cmd says (there is no uninstall command): the folder, the shortcut, the Path entry
+    # removed by hand, without themepark uninstall (the uninstall case has that): the folder, the shortcut, the Path entry
     $bin = Join-Path $custom 'bin'
     $kept = @(Get-UserPathEntries | Where-Object { $_.TrimEnd('\') -ine $bin })
     [Environment]::SetEnvironmentVariable('Path', ($kept -join ';'), 'User')
@@ -2010,7 +2010,202 @@ function Invoke-Case_winpath {
     Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
 }
 
-$all = @('fresh', 'legacy', 'rerun', 'updater', 'dev', 'tags', 'refusals', 'paths', 'missing', 'nogit', 'buildfail', 'interrupt', 'interrupt_first', 'tui', 'winpath')
+# The uninstall (install.ps1, UNINSTALLING): the refusals first, each with nothing changed (no answer to the question,
+# no, no to -All's second question, a folder that is not an install, a junction, the profile folder, the data folder
+# and a folder holding it, the options that do not go with it); then -Yes with no input removes the install, the
+# shortcut and the Path entry and keeps the data, which a reinstall finds; -All after two yeses removes the data too; a
+# file of the player's in DIR is kept with DIR, a junction in DIR is removed and its target kept; an install in a folder
+# of the player's is found through the shortcut; and themepark uninstall typed in a window whose current folder is
+# DIR\bin, whose leftover goes once that window is closed.
+function Invoke-UninstallLine([string]$answers, [hashtable]$Options) {
+    if ($null -eq $Options) { $Options = @{} }
+    $Options['Uninstall'] = $true
+    if ($answers) { $env:TPW_INSTALL_ANSWERS = $answers } else { Remove-Item -Path Env:TPW_INSTALL_ANSWERS -ErrorAction SilentlyContinue }
+    try { return ,(Invoke-Line $Options) } finally { Remove-Item -Path Env:TPW_INSTALL_ANSWERS -ErrorAction SilentlyContinue }
+}
+
+function Assert-Uninstalled([string]$dir) {
+    if (Test-Path -LiteralPath $dir) { Bad "$dir is still there: $(@(Get-ChildItem -LiteralPath $dir -Force -Recurse -Name) -join ' ')" }
+    if (Test-Path -LiteralPath (Join-Path $script:Programs 'STP-TPW Launcher.lnk')) { Bad 'the Start menu shortcut is still there' }
+    Assert-UserPathNone $dir
+}
+
+function Invoke-Case_uninstall {
+    # with no console to answer it (CI is set, and no answers) the question is a no
+    if (-not $env:CI) { $env:CI = 'true' }
+    New-Case 'uninstall'
+    Initialize-Fake
+    New-FakeRelease '0.0.1'
+    Add-SeedData
+    $out = Invoke-Line @{ NoLaunch = $true }
+    Assert-Ok $out '0.0.1'
+    Assert-Shortcut $script:Dir
+    Assert-UserPathOnce $script:Dir
+
+    # the data folder, and a folder holding it, refused even with the install's mark (put back before the snapshots)
+    $mark = Join-Path $script:Data '.tpw-installer'
+    Write-Text $mark "mark`n"
+    $out = Invoke-UninstallLine 'y|' @{ Dir = $script:Data }
+    Assert-Fail $out "is the launcher's data folder or in it, so nothing was removed"
+    Remove-Item -LiteralPath $mark -Force
+    $appData = Join-Path $script:H 'AppData'
+    $mark = Join-Path $appData '.tpw-installer'
+    Write-Text $mark "mark`n"
+    $out = Invoke-UninstallLine 'y|' @{ Dir = $appData }
+    Assert-Fail $out "holds the launcher's data folder, so nothing was removed"
+    Remove-Item -LiteralPath $mark -Force
+
+    $dirBefore = Get-Snapshot $script:Dir
+    $dataBefore = Get-Snapshot $script:Data
+    $out = Invoke-UninstallLine ''
+    Assert-Fail $out 'Nothing was removed: there is no console to answer the question. Add -Yes to remove it without asking.'
+    $out = Invoke-UninstallLine 'n|'
+    Expect-Text $out "Remove STP-TPW Launcher from $script:Dir? [y/N] n"
+    Assert-Fail $out 'Nothing was removed\.$'
+    $out = Invoke-UninstallLine 'y|n|' @{ All = $true }
+    Expect-Text $out "Also delete your games, saves and settings in $script:Data? This cannot be undone. [y/N] n"
+    Expect-Text $out 'Without -All the install is removed and your games, saves and settings are kept.'
+    Assert-Fail $out 'Nothing was removed\.$'
+    # a yes: removed (without -All there is no second question, so the second y is never read)
+    $out = Invoke-UninstallLine 'y|y|'
+    Assert-Ok $out 'uninstalled'
+    Expect-NoText $out 'Also delete your games'
+    Assert-Uninstalled $script:Dir
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+    $out = Invoke-Line @{ NoLaunch = $true }
+    Assert-Ok $out '0.0.1'
+    $dirBefore = Get-Snapshot $script:Dir
+    $mine = Join-Path $script:H 'Mine'
+    [void](New-Item -ItemType Directory -Force -Path $mine)
+    Write-Text (Join-Path $mine 'file.txt') "mine`n"
+    $mineBefore = Get-Snapshot $mine
+    $out = Invoke-UninstallLine 'y|' @{ Dir = $mine }
+    Assert-Fail $out 'is not an install made by this script, so nothing was removed'
+    $link = Join-Path $script:H 'link'
+    $null = & cmd.exe /d /c mklink /J "$link" "$script:Dir" 2>&1
+    if (-not (Test-Path -LiteralPath $link)) { Bad "the junction $link could not be made" }
+    $out = Invoke-UninstallLine 'y|' @{ Dir = $link }
+    Assert-Fail $out 'is a link, not an install folder, so nothing was removed'
+    $out = Invoke-UninstallLine 'y|' @{ Dir = $script:H }
+    Assert-Fail $out 'Not removing ".*": it is not an install folder\.'
+    $out = Invoke-UninstallLine 'y|' @{ Dir = $script:Data }
+    Assert-Fail $out 'is not an install made by this script, so nothing was removed'
+    $out = Invoke-UninstallLine 'y|' @{ Dir = (Join-Path $script:C 'nothing here') }
+    Assert-Fail $out 'There is no install in '
+    $out = Invoke-UninstallLine 'y|' @{ Dev = $true }
+    Assert-Fail $out '-Dev does not go with -Uninstall\.'
+    $out = Invoke-UninstallLine 'y|' @{ NoLaunch = $true }
+    Assert-Fail $out '-NoLaunch does not go with -Uninstall\.'
+    $out = Invoke-Line @{ All = $true; NoLaunch = $true }
+    Assert-Fail $out '-All goes with -Uninstall\.'
+    Assert-Same 'the install folder' $dirBefore (Get-Snapshot $script:Dir)
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+    Assert-Same 'a folder of the player''s' $mineBefore (Get-Snapshot $mine)
+    Assert-Shortcut $script:Dir
+    Assert-UserPathOnce $script:Dir
+    Assert-NewWindow $script:Dir '0.0.1'
+    [System.IO.Directory]::Delete($link)
+
+    # -Yes asks nothing and needs no input (a new Windows PowerShell, as a file); the data is kept and named
+    $out = Invoke-File @('-Uninstall', '-Yes')
+    Assert-Ok $out 'uninstalled'
+    Expect-Text $out "Remove STP-TPW Launcher from $script:Dir? [y/N] yes (-Yes)"
+    Expect-Text $out "Your games, saves and settings are kept in $script:Data,"
+    Assert-Uninstalled $script:Dir
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+    $out = Invoke-UninstallLine 'y|'
+    Assert-Fail $out ([regex]::Escape("There is no install in $script:Dir (-Dir names another folder)."))
+    # a reinstall finds the data as it was; -All after two yeses deletes it
+    New-FakeRelease '0.0.2'
+    $out = Invoke-Line @{ NoLaunch = $true }
+    Assert-Ok $out '0.0.2'
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+    Assert-NewWindow $script:Dir '0.0.2'
+    $out = Invoke-UninstallLine 'y|y|' @{ All = $true }
+    Assert-Ok $out 'uninstalled'
+    Expect-Text $out "Deleted $script:Data."
+    Expect-Text $out 'STP/TPW Launcher is removed, with your games, saves and settings.'
+    Assert-Uninstalled $script:Dir
+    if (Test-Path -LiteralPath $script:Data) { Bad '-All left the data folder' }
+
+    # a file of the player's in DIR keeps DIR (and is named); a junction in DIR is removed, not followed
+    Add-SeedData
+    $out = Invoke-Line @{ NoLaunch = $true }
+    Assert-Ok $out '0.0.2'
+    Write-Text (Join-Path $script:Dir 'my notes.txt') "notes`n"
+    $outside = Join-Path $script:C 'outside'
+    [void](New-Item -ItemType Directory -Force -Path $outside)
+    Write-Text (Join-Path $outside 'keep.txt') "keep`n"
+    $outsideBefore = Get-Snapshot $outside
+    $null = & cmd.exe /d /c mklink /J "$(Join-Path $script:Dir 'source\to-outside')" "$outside" 2>&1
+    if (-not (Test-Path -LiteralPath (Join-Path $script:Dir 'source\to-outside\keep.txt'))) { Bad 'the junction in source could not be made' }
+    $dataBefore = Get-Snapshot $script:Data
+    $out = Invoke-File @('-Uninstall', '-Yes')
+    Assert-Ok $out 'uninstalled'
+    Expect-Text $out "These were not made by this installer, so they were kept, and $script:Dir with them:"
+    Expect-Text $out "  $(Join-Path $script:Dir 'my notes.txt')"
+    Expect-NoText $out 'Windows still has'
+    Expect-Eq "what $script:Dir holds" (@(Get-ChildItem -LiteralPath $script:Dir -Force -Name) -join ' ') 'my notes.txt'
+    Assert-Same 'the folder a junction in source pointed at' $outsideBefore (Get-Snapshot $outside)
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+    Assert-UserPathNone $script:Dir
+    Remove-Item -LiteralPath (Join-Path $script:Dir 'my notes.txt') -Force
+    [System.IO.Directory]::Delete($script:Dir)
+
+    # an install in a folder of the player's: found through the Start menu shortcut, removed, its parent kept
+    $parent = Join-Path $script:C ('My Games ' + [char]0xE9)
+    $custom = Join-Path $parent 'STP TPW'
+    $out = Invoke-Line @{ NoLaunch = $true; Dir = $custom }
+    Assert-Ok $out '0.0.2'
+    Assert-Shortcut $custom
+    Assert-UserPathOnce $custom
+    $out = Invoke-UninstallLine 'y|'
+    Assert-Ok $out 'uninstalled'
+    Expect-Text $out "Found the install in $custom (the Start menu shortcut points at it)."
+    Assert-Uninstalled $custom
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { Bad "the uninstall removed $parent" }
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+
+    # themepark uninstall in a new window: with nothing to answer it, refused; with -Yes from inside DIR\bin, removed,
+    # and what that window keeps in use goes once it is closed
+    $out = Invoke-Line @{ NoLaunch = $true }
+    Assert-Ok $out '0.0.2'
+    $bin = Join-Path $script:Dir 'bin'
+    $out = Invoke-NewWindow $script:Dir 'powershell.exe' 'themepark uninstall'
+    if ($script:RC -eq 0) { Bad 'themepark uninstall with nothing to answer it exited with 0' }
+    Expect-Text $out 'RESULT fail Nothing was removed: there is no console to answer the question.'
+    if (-not (Test-Path -LiteralPath (Join-Path $bin 'themepark.cmd'))) { Bad 'a refused themepark uninstall removed the command' }
+    # a window started in DIR\bin (its process's current folder, which Windows keeps in use while it runs)
+    $text = @"
+`$ProgressPreference = 'SilentlyContinue'
+`$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+[Console]::Out.WriteLine('current folder: ' + [Environment]::CurrentDirectory)
+themepark uninstall -Yes
+exit `$LASTEXITCODE
+"@
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($text))
+    $stdout = Join-Path $script:C 'inside-out.txt'
+    $stderr = Join-Path $script:C 'inside-err.txt'
+    $p = Start-Process -FilePath powershell.exe -ArgumentList '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded `
+        -WorkingDirectory $bin -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $out = @(Get-Content -LiteralPath $stdout) + @(Get-Content -LiteralPath $stderr)
+    $out | ForEach-Object { Write-Host "  [inside] $_" }
+    Write-Host "  [inside exit $($p.ExitCode)]"
+    if ($p.ExitCode -ne 0) { Bad "themepark uninstall -Yes in DIR\bin exited with $($p.ExitCode)" }
+    Expect-Line $out "current folder: $bin"
+    Expect-Line $out 'RESULT ok uninstalled'
+    Expect-Text $out 'Windows still has some of'
+    $gone = $false
+    foreach ($i in 1..180) {
+        if (-not (Test-Path -LiteralPath $script:Dir)) { $gone = $true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $gone) { Bad "$script:Dir was not removed after the window in it was closed" }
+    Assert-Uninstalled $script:Dir
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+}
+
+$all = @('fresh', 'legacy', 'rerun', 'updater', 'dev', 'tags', 'refusals', 'paths', 'missing', 'nogit', 'buildfail', 'interrupt', 'interrupt_first', 'tui', 'winpath', 'uninstall')
 if (-not $Cases -or $Cases.Count -eq 0) { $Cases = $all }
 $failed = @()
 foreach ($c in $Cases) {

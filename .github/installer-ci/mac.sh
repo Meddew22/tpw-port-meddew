@@ -8,7 +8,7 @@
 # hangs, or fails, when a case asks), and a submodule. TPW_INSTALL_REPO points the script at it. Every case has its own
 # empty home folder (HOME and TPW_INSTALL_HOME), so the real profile is never touched.
 #
-# Cases: fresh shells legacy rerun updater dev tags refusals paths missing buildfail interrupt interrupt_first
+# Cases: fresh shells legacy rerun updater dev tags refusals paths missing buildfail interrupt interrupt_first uninstall
 #   real     one real build, from a local tag of the CI checkout (needs TPW_CI_SOURCE: the checkout to take)
 #   public   the one-liner a player runs, against the newest real release (manual workflow only)
 # The checks, the fake release and the cases a Mac and Linux run alike are in common.sh, beside this file.
@@ -104,12 +104,12 @@ check_new_shell() { # DIR VERSION [SHELL]
 }
 
 # themepark ARGS... typed in a new Terminal window (a login shell with a bare environment, plus what the fake build
-# needs), from another folder: the output in OUT, the exit code in RC. For themepark update, which runs the installer in
-# source/ in the window.
+# needs), from another folder (RUN_CWD, default /): the output in OUT, the exit code in RC. For themepark update, which
+# runs the installer in source/ in the window.
 run_themepark() { # OUT ARGS...
     local out=$1
     shift
-    (cd / && env -i HOME="$HOME" USER="${USER:-}" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    (cd "${RUN_CWD:-/}" && env -i HOME="$HOME" USER="${USER:-}" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin \
         TPW_INSTALL_HOME="$TPW_INSTALL_HOME" TPW_INSTALL_APPS="$TPW_INSTALL_APPS" TPW_INSTALL_REPO="$TPW_INSTALL_REPO" \
         TPW_FAKE_SLEEP="$TPW_FAKE_SLEEP" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow \
         GIT_CONFIG_VALUE_0=always GIT_TERMINAL_PROMPT=0 "${SHELL:-/bin/zsh}" -l -c 'themepark "$@"' themepark "$@") \
@@ -138,6 +138,12 @@ check_app() { # DIR VERSION [ICON]
     else
         expect_eq "the application's program --version" "$("$exe" --version | head -n 1)" "STP/TPW Launcher v$2"
     fi
+}
+
+# The uninstall case's (common.sh): the application of DIR, and none left in the folder that stands for /Applications.
+check_menu() { check_app "$@"; }
+menu_gone() {
+    [ ! -e "$TPW_INSTALL_APPS/STP:TPW Launcher.app" ] || bad "the application is still in $TPW_INSTALL_APPS"
 }
 
 # A PATH that holds only links to the commands the installer needs, minus the ones named: a Mac without them.
@@ -676,7 +682,7 @@ case_public() {
 
 main() {
     if [ $# -eq 0 ]; then
-        set -- fresh shells legacy rerun updater dev tags refusals paths missing buildfail interrupt interrupt_first
+        set -- fresh shells legacy rerun updater dev tags refusals paths missing buildfail interrupt interrupt_first uninstall
     fi
     run_cases "$@"
 }

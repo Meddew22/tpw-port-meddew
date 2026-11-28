@@ -3,8 +3,8 @@
 # install.sh, the fake release, and the cases that run the same on both. Each driver sources this file after setting
 # INSTALL_SH, WORK and CASE, and defines the parts of its own system: new_case (the home folder, the player's shell,
 # DIR, DATA and PROFILE, the file whose PATH line the cases count: ~/.zprofile on a Mac, ~/.profile on Linux), run_tty,
-# snap, seed_data, check_new_shell and run_themepark, then its own cases; a Mac's also defines app_step (below). Bash
-# 3.2 (the Mac's own) is enough.
+# snap, seed_data, check_new_shell, run_themepark, check_menu and menu_gone, then its own cases; a Mac's also defines
+# app_step and Linux's uninstall_more (below). Bash 3.2 (the Mac's own) is enough.
 
 # ---- checks
 
@@ -661,6 +661,163 @@ case_interrupt_first() {
     check_build "$DIR" 0.0.1 stable
     expect_eq "$PROFILE lines" "$(marked_lines "$H/$PROFILE")" 1
     check_new_shell "$DIR" 0.0.1
+}
+
+# The uninstall case's steps of each system (each driver defines check_menu DIR VERSION, its application or menu entry,
+# and menu_gone, none left): uninstall_more runs at the end of the case (Linux: the Flatpak's uninstall).
+uninstall_more() { :; }
+
+# No new window of the player's shell finds a themepark command (a login shell and an interactive one).
+no_command() {
+    local mode out
+    for mode in -l -i; do
+        out=$(cd / && env -i HOME="$HOME" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin "$SHELL" "$mode" -c \
+            'command -v themepark' 2>/dev/null </dev/null)
+        [ -z "$out" ] || bad "a new $SHELL $mode window still finds themepark at $out"
+    done
+}
+
+# Each profile's lines for the themepark command, as "NAME:COUNT ..." (those that exist).
+all_marked_lines() {
+    local f
+    for f in .zprofile .zshrc .profile .bash_profile .bash_login .bashrc; do
+        [ -f "$H/$f" ] && printf '%s:%s ' "$f" "$(marked_lines "$H/$f")"
+    done
+}
+
+# --uninstall and themepark uninstall: what is refused (nothing changes), then the uninstall from inside the folder,
+# which removes the install, its command and PATH lines, its application or menu entry, and keeps the data folder; a
+# new install as it was; --all, which deletes the data after a second yes; a folder with something else in it; an install
+# in another folder, found by its application or menu entry.
+case_uninstall() {
+    local lines
+    new_case uninstall
+    fake_init
+    fake_release 0.0.1
+    seed_data
+    run_line "$C/o1" --no-launch
+    ok_run "$C/o1" 0.0.1
+    check_build "$DIR" 0.0.1 stable
+    check_menu "$DIR" 0.0.1
+    lines=$(all_marked_lines)
+    case "$lines" in *:1*) ;; *) bad "no PATH line after the install: $lines" ;; esac
+
+    # refused, and nothing changes: no answer possible (the answers set but empty: no terminal), a no, the questions
+    # with --all answered yes then no; a folder that is not an install; a link to the install; the data folder and the
+    # one that holds it, even with an install's marker; the home folder; options that are not the uninstall's
+    # (the marker in the data folder first: it changes the folder's time, which the snapshots below hold)
+    for d in "$DATA" "$(dirname "$DATA")"; do
+        : >"$d/.tpw-installer"
+        run_line "$C/o4" --uninstall --yes --dir "$d"
+        rm -f "$d/.tpw-installer"
+        if [ "$d" = "$DATA" ]; then
+            fail_run "$C/o4" "is the launcher's data folder or in it, so nothing was removed"
+        else
+            fail_run "$C/o4" "holds the launcher's data folder, so nothing was removed"
+        fi
+    done
+    snap "$DIR" >"$C/dir-before.txt"
+    snap "$DATA" >"$C/data-before.txt"
+    export TPW_INSTALL_ANSWERS=
+    run_line "$C/o2" --uninstall
+    fail_run "$C/o2" 'there is no terminal to answer the question'
+    expect_text "$C/o2" 'Add --yes to remove it without asking.'
+    TPW_INSTALL_ANSWERS='n|'
+    run_line "$C/o3" --uninstall
+    fail_run "$C/o3" '^RESULT fail Nothing was removed\.$'
+    expect_text "$C/o3" "Remove STP-TPW Launcher from $DIR? [y/N] n"
+    TPW_INSTALL_ANSWERS='y|n|'
+    run_line "$C/o3" --uninstall --all
+    fail_run "$C/o3" '^RESULT fail Nothing was removed\.$'
+    expect_text "$C/o3" "Also delete your games, saves and settings in $DATA? This cannot be undone. [y/N] n"
+    expect_text "$C/o3" 'Without --all the install is removed and your games, saves and settings are kept.'
+    unset TPW_INSTALL_ANSWERS
+    mkdir -p "$H/Mine"
+    printf 'mine\n' >"$H/Mine/notes.txt"
+    run_line "$C/o4" --uninstall --yes --dir "$H/Mine"
+    fail_run "$C/o4" 'is not an install made by this script, so nothing was removed'
+    expect_eq "a file in a folder that is not an install" "$(cat "$H/Mine/notes.txt")" mine
+    ln -s "$DIR" "$H/link"
+    run_line "$C/o4" --uninstall --yes --dir "$H/link"
+    fail_run "$C/o4" 'is a link, not an install folder'
+    run_line "$C/o4" --uninstall --yes --dir "$H"
+    fail_run "$C/o4" 'it is not an install folder'
+    run_line "$C/o4" --uninstall --yes --dir "$DATA"
+    fail_run "$C/o4" 'is not an install made by this script'
+    run_line "$C/o4" --uninstall --dev
+    fail_run "$C/o4" '^RESULT fail --dev does not go with --uninstall\.$'
+    run_line "$C/o4" --all --no-launch
+    fail_run "$C/o4" '^RESULT fail --all and --yes go with --uninstall\.$'
+    snap "$DIR" >"$C/dir-after.txt"
+    cmp -s "$C/dir-before.txt" "$C/dir-after.txt" || { diff "$C/dir-before.txt" "$C/dir-after.txt" | head -20; bad "a refused uninstall changed the install"; }
+    snap "$DATA" >"$C/data-after.txt"
+    cmp -s "$C/data-before.txt" "$C/data-after.txt" || { diff "$C/data-before.txt" "$C/data-after.txt" | head -20; bad "a refused uninstall changed the data folder"; }
+    expect_eq "the PATH lines after the refusals" "$(all_marked_lines)" "$lines"
+    check_menu "$DIR" 0.0.1
+    check_new_shell "$DIR" 0.0.1
+
+    # themepark uninstall --yes in a new window, from inside the install folder: no question, no input
+    RUN_CWD=$DIR run_themepark "$C/o5" uninstall --yes
+    ok_run "$C/o5" uninstalled
+    expect_text "$C/o5" "Remove STP-TPW Launcher from $DIR? [y/N] yes (--yes)"
+    expect_text "$C/o5" "Your games, saves and settings are kept in $DATA,"
+    [ ! -e "$DIR" ] && [ ! -L "$DIR" ] || bad "$DIR is still there"
+    expect_eq "the PATH lines after the uninstall" "$(all_marked_lines | sed 's/:[0-9]*/:0/g')" "$(all_marked_lines)"
+    menu_gone
+    no_command
+    [ -L "$H/link" ] || bad "the link to the install was removed"
+    expect_eq "a file in a folder that is not an install" "$(cat "$H/Mine/notes.txt")" mine
+    snap "$DATA" >"$C/data-after.txt"
+    cmp -s "$C/data-before.txt" "$C/data-after.txt" || bad "the uninstall changed the data folder"
+    run_line "$C/o6" --uninstall --yes
+    fail_run "$C/o6" "^RESULT fail There is no install in $DIR"
+
+    # a new install, as the first one: the data folder is the one it had
+    fake_release 0.0.2
+    run_line "$C/o7" --no-launch
+    ok_run "$C/o7" 0.0.2
+    check_build "$DIR" 0.0.2 stable
+    check_menu "$DIR" 0.0.2
+    check_new_shell "$DIR" 0.0.2
+    snap "$DATA" >"$C/data-after.txt"
+    cmp -s "$C/data-before.txt" "$C/data-after.txt" || bad "the data folder changed after the new install"
+
+    # --all: both questions answered yes (the curl line's run), the data folder goes too
+    TPW_INSTALL_ANSWERS='y|y|' run_line "$C/o8" --uninstall --all
+    ok_run "$C/o8" uninstalled
+    expect_text "$C/o8" "Also delete your games, saves and settings in $DATA? This cannot be undone. [y/N] y"
+    expect_text "$C/o8" 'STP/TPW Launcher is removed, with your games, saves and settings.'
+    [ ! -e "$DIR" ] || bad "$DIR is still there after --all"
+    [ ! -e "$DATA" ] || bad "$DATA is still there after --all"
+    menu_gone
+    no_command
+
+    # something of the player's in the install folder: kept, with the folder, and named
+    run_line "$C/o9" --no-launch
+    ok_run "$C/o9" 0.0.2
+    printf 'mine\n' >"$DIR/my notes.txt"
+    run_line "$C/o10" --uninstall --yes
+    ok_run "$C/o10" uninstalled
+    expect_text "$C/o10" "These were not made by this installer, so they were kept, and $DIR with them:"
+    expect_text "$C/o10" "  $DIR/my notes.txt"
+    expect_eq "what is left in the install folder" "$(ls -A "$DIR")" "my notes.txt"
+    menu_gone
+    no_command
+    rm -f "$DIR/my notes.txt"
+    rmdir "$DIR"
+
+    # an install in another folder: found by its application or menu entry, without --dir
+    run_line "$C/o11" --no-launch --dir "$H/Games/My TPW"
+    ok_run "$C/o11" 0.0.2
+    check_menu "$H/Games/My TPW" 0.0.2
+    TPW_INSTALL_ANSWERS='y|' run_line "$C/o12" --uninstall
+    ok_run "$C/o12" uninstalled
+    expect_text "$C/o12" "Remove STP-TPW Launcher from $H/Games/My TPW? [y/N] y"
+    [ ! -e "$H/Games/My TPW" ] || bad "the install in $H/Games/My TPW is still there"
+    [ -d "$H/Games" ] || bad "the folder that held the install was removed"
+    menu_gone
+    no_command
+    uninstall_more
 }
 
 # ---- main

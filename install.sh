@@ -22,7 +22,8 @@
 #                    or computer name in it
 #   .tpw-installer   marks the folder as this script's, so that it never writes into a folder that is somebody else's
 # Game files and saves are not in DIR (they are in the launcher's data folder, ~/Library/Application Support/
-# STP-TPW Launcher on a Mac, ~/.local/share/STP-TPW Launcher on Linux), and this script never touches them.
+# STP-TPW Launcher on a Mac, ~/.local/share/STP-TPW Launcher on Linux), and this script never touches them, but for
+# --uninstall --all, which deletes them when the player says yes to it (UNINSTALLING below).
 #
 # ONE LINE FOR EVERYONE. The same line installs, and run again it updates. Without --dev it always follows the newest
 # release, also on an install made with --dev, which it switches back and says so (the maintainer, 2026-10-25: a player is on main
@@ -58,12 +59,12 @@
 # nothing; it is not found after ten minutes of compiling.
 #
 # THE THEMEPARK COMMAND. Players start the game by typing themepark in any Terminal window. DIR/bin/themepark starts
-# DIR/build/tpw_launcher (where the Update button is) and returns at once. Three arguments are different: `themepark
+# DIR/build/tpw_launcher (where the Update button is) and returns at once. Four arguments are different: `themepark
 # update` runs this script from DIR/source in the foreground (--update --dir DIR, any further options passed on, so
 # `themepark update --dev` follows main), with the progress view in the window, and first refuses when this install's
 # launcher is running (the Update button updates a running launcher; this run replaces build/ under it and would start a
-# second one); `themepark --version` and `themepark --help` run the launcher in the foreground, so that its answer shows
-# in the window. DIR/bin gets on the PATH of new Terminal
+# second one); `themepark uninstall` runs it with --uninstall --dir DIR (UNINSTALLING below); `themepark --version` and
+# `themepark --help` run the launcher in the foreground, so that its answer shows in the window. DIR/bin gets on the PATH of new Terminal
 # windows through one line in ~/.zprofile (zsh is macOS's shell), and in bash's login file when bash is the player's
 # shell (or ~/.bash_profile when there is one), marked with CMD_MARK so that it is found again and never added twice.
 # `curl | sh` cannot change the window it runs in, so the command works from the next window on (the first install
@@ -100,7 +101,8 @@
 # its Info.plist, or in its program, the shell lines of 0.1.0); nothing else in /Applications is touched or deleted.
 # The launcher this script starts at the end is opened as this application too (launch below), so that it is the same
 # tile as the one opened from Applications. It is made by this script on this Mac, never downloaded, so Gatekeeper has
-# nothing to say about it. To remove it, drag it to the Trash (it comes back at the next install or update).
+# nothing to say about it. themepark uninstall removes it with the install; dragged to the Trash, it comes back at the
+# next install or update.
 #
 # THE MENU ENTRY (Linux). The same place on Linux is the applications menu: every install, update and swap writes the
 # desktop entry ~/.local/share/applications/stp-tpw-launcher.desktop ($XDG_DATA_HOME/applications when that is set),
@@ -122,11 +124,29 @@
 #
 # SAFETY. No sudo on a Mac, nothing written outside DIR but that one marked line, the application STP/TPW Launcher in
 # /Applications (or ~/Applications) and, when missing, the folder DIR is in (the default's ~/Applications); the launcher
-# is started at the end, from DIR/build. The only folders deleted are DIR/build-next and DIR/build-prev (with the
-# application bundles the launcher kept inside: its own STP:TPW Launcher.app and the games' Sim Theme Park.app and
-# Theme Park World.app), by remove_own below, which refuses any other name, an odd install folder and a link, and the
-# scratch folder of the application's icon (mktemp's). Nothing is installed on the Mac: Apple's Command Line Tools
-# must be there already, and the build fetches a CMake into its own folder when needed.
+# is started at the end, from DIR/build. The only folders an install or update deletes are DIR/build-next and
+# DIR/build-prev (with the application bundles the launcher kept inside: its own STP:TPW Launcher.app and the games'
+# Sim Theme Park.app and Theme Park World.app), by remove_own below, which refuses any other name, an odd install folder
+# and a link, and the scratch folder of the application's icon (mktemp's). --uninstall deletes what UNINSTALLING says
+# and nothing else. Nothing is installed on the Mac: Apple's Command Line Tools must be there already, and the build
+# fetches a CMake into its own folder when needed.
+#
+# UNINSTALLING. `themepark uninstall`, or `--uninstall` (with --dir DIR, or the default folder, or the install the
+# application or the menu entry starts) for an install whose command is gone, removes what this script made and nothing
+# else: in DIR only the entries it puts there (OWN_ENTRIES: source/, build/, bin/ and the rest of the list above), each
+# as itself (a link is unlinked, never followed), then DIR when that leaves it empty (anything else in it is kept and
+# named); this DIR's PATH line in each profile (the exact line put_line wrote, the rest of the file as it was); the
+# application in /Applications or ~/Applications when it is this script's (APP_MARK) and starts DIR's launcher; on Linux
+# the menu entry when it is this script's (ENTRY_MARK) with Path=DIR, and its icons. It refuses a folder without the
+# install's mark (.tpw-installer or channel.txt, as the install's own check), a link, an unsafe_path, the launcher's
+# data folder or a folder in it or holding it, and an install whose launcher or game is running. It asks "Remove
+# STP-TPW Launcher from DIR? [y/N]" on the terminal (/dev/tty, so `curl | sh` can ask) unless --yes; with no terminal
+# and no --yes nothing is removed. The data folder is kept and named at the end, so that a new install finds the games
+# and saves; --all deletes it too after a second question (a link: only the link). It leaves DIR (cd /) first, so
+# `themepark uninstall`, which runs in DIR, removes the folder it started in; the script is already read (the last
+# line), so deleting DIR/source/install.sh under it is safe. The output is plain mode's lines, the last RESULT ok
+# uninstalled. The Flatpak install's is --flatpak --uninstall (see the Flatpak section). An AppImage and the zip and
+# tar.gz downloads install nothing: deleting the file or the folder removes them.
 #
 # LINUX. The same flow, with Linux's checks in place of the Mac's (check_linux): a 64-bit x86 or Arm processor, the
 # distribution (named from /etc/os-release), the free space, the C++ compiler (GCC 13 or clang 18, or newer: checked
@@ -153,7 +173,8 @@
 # TPW_INSTALL_STUB_VERSION when set (a newer one stands in for a new release). TPW_INSTALL_SCRUB=FILE runs only the log
 # scrubber (devtools/test_install_log_scrub.sh), TPW_INSTALL_HOSTNAME stands in for this computer's name there.
 # TPW_INSTALL_PACKAGES=skip leaves out Linux's package step (the stand-in and the installer CI's fake builds need none;
-# TPW_INSTALL_STUB=1 leaves it out too).
+# TPW_INSTALL_STUB=1 leaves it out too). TPW_INSTALL_ANSWERS="y|n|" answers --uninstall's questions in place of the
+# terminal, one answer (ending with |) per question; set but empty, or used up, it is as if there were no terminal.
 #
 # Everything is inside functions and the last line calls main. That matters for `curl ... | sh`: the shell reads this
 # file while it runs, so a half-downloaded file runs nothing, and a program that reads standard input cannot eat the
@@ -182,6 +203,10 @@ Options:
   --wait-pid PID        with --swap-and-launch: first wait for that process (the running launcher) to exit
   --no-launch           do not start the launcher at the end
   --plain               one line per step and the build's whole output, no colour, no redrawing (what a file gets)
+  --uninstall           remove the install (DIR, its themepark command and STP/TPW Launcher in Applications); your
+                        games, saves and settings are kept (themepark uninstall does the same)
+  --all                 with --uninstall: also delete your games, saves and settings (it asks a second time)
+  --yes                 with --uninstall: do not ask
   --help                this text
 
 After installing, open STP/TPW Launcher from your Applications folder (Launchpad, Spotlight or the Finder), or open
@@ -209,7 +234,12 @@ Options:
   --wait-pid PID        with --swap-and-launch: first wait for that process (the running launcher) to exit
   --no-launch           do not start the launcher at the end
   --plain               one line per step and the build's whole output, no colour, no redrawing (what a file gets)
-  --flatpak             install the newest release's Flatpak instead of building (with --update, --no-launch, --plain)
+  --flatpak             install the newest release's Flatpak instead of building (with --update, --no-launch, --plain;
+                        --flatpak --uninstall removes it)
+  --uninstall           remove the install (DIR, its themepark command and its menu entry); your games, saves and
+                        settings are kept (themepark uninstall does the same)
+  --all                 with --uninstall: also delete your games, saves and settings (it asks a second time)
+  --yes                 with --uninstall: do not ask
   --help                this text
 
 The build needs a compiler, CMake, Git, Python 3 and the development packages SDL builds against. The ones missing
@@ -983,7 +1013,7 @@ unsafe_path() {
 
 # Deletes DIR/build-next or DIR/build-prev and nothing else (a build folder holds the launcher's own application
 # bundle and the games' it wrote, STP:TPW Launcher.app, Sim Theme Park.app and Theme Park World.app, which go with
-# it). This is the only place the script deletes a folder.
+# it). This is the only place an install or update deletes a folder (--uninstall: remove_entry and UNINSTALLING).
 remove_own() {
     case "$1" in
         build-next | build-prev) ;;
@@ -1848,13 +1878,23 @@ write_command_file() {
 #   themepark             opens the launcher and returns at once
 #   themepark update      updates this install to the newest release (themepark update --dev: to main) in this window,
 #                         by running the installer that came with it (source/install.sh --update), then opens it
+#   themepark uninstall   removes this install and this command (source/install.sh --uninstall); your games, saves
+#                         and settings are kept unless --all is added
 #   themepark --version   prints the launcher's version in this window (--help: its options)
 # Anything else is passed on to the launcher, which is opened detached. The installer (install.sh) writes this file.
-# To remove the command, delete the install folder and the line that ends with the comment above in ~/.zprofile (and
-# ~/.bash_profile) on a Mac, or in ~/.profile (and ~/.bashrc, ~/.zshrc, ~/.zprofile) on Linux.
 dir=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 launcher="$dir/build/tpw_launcher"
 cd "$dir" || exit 1
+if [ "$1" = uninstall ]; then
+    shift
+    if [ ! -f "$dir/source/install.sh" ]; then
+        echo "themepark: there is no installer in $dir/source. This line removes the install:" >&2
+        echo "  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --uninstall --dir \"$dir\"" >&2
+        exit 1
+    fi
+    cd / || exit 1
+    exec /bin/sh "$dir/source/install.sh" --uninstall --dir "$dir" "$@"
+fi
 if [ "$1" = update ]; then
     shift
     if [ ! -f "$dir/source/install.sh" ]; then
@@ -2004,7 +2044,7 @@ write_app_plist() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- $APP_MARK
      Its program is a link to the STP/TPW Launcher in the install folder. The installer (install.sh) writes this
-     application again at every install and update. To remove it, drag it to the Trash. -->
+     application again at every install and update; themepark uninstall removes it with the install. -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
@@ -2659,6 +2699,309 @@ run_install() {
     finish_ok "$VERSION"
 }
 
+# ---- uninstall (--uninstall, themepark uninstall: UNINSTALLING above)
+
+# A test's answers (TPW_INSTALL_ANSWERS: "y|n|", each answer ends with |), used up one by one.
+ANSWERS=${TPW_INSTALL_ANSWERS-}
+YES=0
+ALL=0
+
+# Asks the question $1 (a [y/N] one) on the terminal; true on a yes. --yes answers yes without asking. A test's answers
+# (TPW_INSTALL_ANSWERS, even an empty one) stand in for the terminal. When they run out, or there is no terminal (a
+# pipe's output with no terminal behind it, a CI), nothing can answer: that is a no, and NO_ANSWER is 1.
+ask() {
+    if [ "$YES" = 1 ]; then
+        printf '%s yes (--yes)\n' "$1"
+        return 0
+    fi
+    if [ -n "${TPW_INSTALL_ANSWERS+set}" ]; then
+        case "$ANSWERS" in
+            *"|"*)
+                reply=${ANSWERS%%|*}
+                ANSWERS=${ANSWERS#*|}
+                printf '%s %s\n' "$1" "$reply"
+                ;;
+            *)
+                NO_ANSWER=1
+                return 1
+                ;;
+        esac
+    elif { : </dev/tty; } 2>/dev/null; then
+        printf '%s ' "$1"
+        read -r reply </dev/tty || reply=""
+    else
+        NO_ANSWER=1
+        return 1
+    fi
+    case "$reply" in y | Y | yes | Yes | YES) return 0 ;; esac
+    return 1
+}
+
+# The questions, all asked before anything is removed: $1 the install's, $2 the data folder's (only with --all). Stops
+# the run unless every answer is yes; REMOVE_DATA is 1 when the data folder goes too.
+ask_both() {
+    NO_ANSWER=0
+    REMOVE_DATA=0
+    if ask "$1" && { [ "$ALL" = 0 ] || ask "$2"; }; then
+        REMOVE_DATA=$ALL
+        return 0
+    fi
+    [ "$NO_ANSWER" = 0 ] || die "Nothing was removed: there is no terminal to answer the question. Add --yes to remove it without asking."
+    [ "$ALL" = 0 ] || say "Without --all the install is removed and your games, saves and settings are kept."
+    die "Nothing was removed."
+}
+
+# Takes the line $1 (as put_line wrote it) out of the profile $2, and nothing else. The profile is rewritten in place,
+# as put_line does, so that one that is a link stays one, and only when it has the line.
+drop_line() {
+    [ -f "$2" ] && grep -qxF "$1" "$2" 2>/dev/null || return 0
+    if ! kept=$(TPW_LINE=$1 awk '$0 != ENVIRON["TPW_LINE"] { print }' "$2"); then
+        say "Couldn't read $2, so its line for the themepark command is still in it."
+        return 1
+    fi
+    if [ -n "$kept" ]; then
+        printf '%s\n' "$kept" >"$2"
+    else
+        : >"$2"
+    fi || { say "Couldn't change $2, so its line for the themepark command is still in it."; return 1; }
+    info "Removed from $2: $1"
+}
+
+# Every profile a line of THE THEMEPARK COMMAND can be in, a Mac's and Linux's, one per line.
+profiles() {
+    home=${TPW_INSTALL_HOME:-$HOME}
+    for name in .zprofile .zshrc .profile .bash_profile .bash_login .bashrc; do
+        printf '%s\n' "$home/$name"
+    done
+}
+
+# The folders the application can be in (apps_folder's choices), one per line.
+app_folders() {
+    if [ -n "${TPW_INSTALL_APPS:-}" ]; then
+        printf '%s\n' "$TPW_INSTALL_APPS"
+    else
+        printf '%s\n' /Applications "$HOME/Applications"
+    fi
+}
+
+# The install folder the application $1 starts, when it is this script's: the folder of the launcher its program links
+# to (DIR/build/tpw_launcher, with APP_MARK in its Info.plist), or the dir='DIR' line of 0.1.0's program, which has the
+# mark. Nothing otherwise.
+app_install() {
+    exe="$1/Contents/MacOS/STP-TPW-Launcher"
+    { [ -d "$1" ] && [ ! -L "$1" ]; } || return 0
+    if [ -L "$exe" ]; then
+        grep -qF "$APP_MARK" "$1/Contents/Info.plist" 2>/dev/null || return 0
+        target=$(readlink "$exe")
+        case "$target" in /?*/build/tpw_launcher) printf '%s\n' "${target%/build/tpw_launcher}" ;; esac
+    elif [ -f "$exe" ] && grep -qF "$APP_MARK" "$exe" 2>/dev/null; then
+        sed -n "s/^dir='\\(.*\\)'\$/\\1/p" "$exe" | sed -n '1p' | sed "s/'\\\\''/'/g"
+    fi
+}
+
+# The install folder of the menu entry (its Path= line), when the entry is this script's. Nothing otherwise.
+entry_install() {
+    entry="${TPW_INSTALL_APPS:-$(linux_share)/applications}/$ENTRY_NAME.desktop"
+    { [ -f "$entry" ] && [ ! -L "$entry" ] && grep -qF "$ENTRY_MARK" "$entry" 2>/dev/null; } || return 0
+    sed -n 's/^Path=//p' "$entry" | sed -n '1p'
+}
+
+# The install to remove when --dir is not given: the default folder when it is an install, else the one the
+# application (a Mac) or the menu entry (Linux) starts. Nothing when there is none.
+find_install() {
+    if [ -e "$DEFAULT_DIR/.tpw-installer" ] || [ -e "$DEFAULT_DIR/channel.txt" ]; then
+        printf '%s\n' "$DEFAULT_DIR"
+    elif [ "$OS" = linux ]; then
+        entry_install
+    else
+        app_folders | while IFS= read -r folder; do
+            found=$(app_install "$folder/$APP_NAME")
+            if [ -n "$found" ]; then
+                printf '%s\n' "$found"
+                break
+            fi
+        done
+    fi
+}
+
+# The processes of the install in DIR: its launcher and the games its Play started (a program in build/, build-next/
+# or build-prev/, the bare one or in a bundle there), and the application in Applications when it is this install's.
+install_processes() {
+    ps -A -ww -o pid= -o command= | while read -r pid command; do
+        case "$command" in
+            ("$DIR/build/"* | "$DIR/build-next/"* | "$DIR/build-prev/"*) printf '%s ' "$pid" ;;
+            (*"/$APP_NAME/Contents/MacOS/"*)
+                if [ "$OS" = mac ] && [ "$(app_install "${command%%/Contents/MacOS/*}")" = "$DIR" ]; then
+                    printf '%s ' "$pid"
+                fi
+                ;;
+        esac
+    done
+}
+
+# What this script puts in DIR (the list at the top of this file, the scratch files of a run and the stand-in
+# launcher's record in a test), and nothing else: anything not on the list is kept, and DIR with it.
+OWN_ENTRIES="source build build-next build-prev bin channel.txt channel.txt.tmp last-build.log .last-build-status .themepark-check stub-launch.txt .tpw-installer"
+
+# Removes DIR/$1, one of OWN_ENTRIES, as itself: a link is unlinked and never followed, and a folder is deleted with
+# what it holds (rm -r does not follow the links inside it either).
+remove_entry() {
+    case " $OWN_ENTRIES " in *" $1 "*) ;; *) die "Internal error: this script never deletes \"$1\"." ;; esac
+    target="${DIR:?}/$1"
+    if [ -d "$target" ] && [ ! -L "$target" ]; then
+        rm -rf -- "$target"
+    elif [ -e "$target" ] || [ -L "$target" ]; then
+        rm -f -- "$target"
+    fi
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        say "Couldn't remove $target."
+        return 1
+    fi
+}
+
+# The menu entry and its icons (Linux), when the entry starts this install.
+remove_entry_file() {
+    apps=${TPW_INSTALL_APPS:-$(linux_share)/applications}
+    if [ "$(entry_install)" != "$DIR" ]; then
+        info "There is no menu entry of this install."
+        return 0
+    fi
+    rm -f -- "${apps:?}/$ENTRY_NAME.desktop" && info "Removed $apps/$ENTRY_NAME.desktop"
+    icons="${apps%/*}/icons"
+    for icon in "$icons"/hicolor/*/apps/"$ENTRY_NAME.png"; do
+        [ -f "$icon" ] || continue
+        rm -f -- "$icon" && info "Removed $icon"
+    done
+    if [ -d "$icons/hicolor" ]; then
+        touch "$icons/hicolor"   # a changed folder: the menus read the theme again
+        if [ -f "$icons/hicolor/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+            gtk-update-icon-cache -q -t -f "$icons/hicolor" >/dev/null 2>&1 </dev/null
+        fi
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$apps" >/dev/null 2>&1 </dev/null
+    fi
+}
+
+# The application (a Mac), in each folder it can be in, when it starts this install.
+remove_app() {
+    gone=0
+    while IFS= read -r folder; do
+        app="$folder/$APP_NAME"
+        [ "$(app_install "$app")" = "$DIR" ] || continue
+        if rm -rf -- "${app:?}"; then
+            info "Removed $app"
+            gone=1
+        else
+            say "Couldn't remove $app."
+        fi
+    done <<EOF
+$(app_folders)
+EOF
+    [ "$gone" = 1 ] || info "There is no STP/TPW Launcher of this install in Applications."
+}
+
+# --uninstall: removes the install in DIR (without --dir, the one find_install finds) and what this script made for it
+# outside DIR: the application or the menu entry with its icons, and the PATH lines. The launcher's data folder is kept
+# unless --all.
+run_uninstall() {
+    [ -z "$NOT_UNINSTALL" ] || die "$NOT_UNINSTALL does not go with --uninstall."
+    if [ "$OS" = linux ]; then
+        DATA="$(linux_share)/STP-TPW Launcher"
+    else
+        DATA="$HOME/Library/Application Support/STP-TPW Launcher"
+    fi
+    if [ -z "$DIR" ]; then
+        DIR=$(find_install)
+        if [ -z "$DIR" ]; then
+            if [ "$OS" = linux ] && grep -qF "$FLATPAK_MARK" "${TPW_INSTALL_HOME:-$HOME}/.local/bin/themepark" 2>/dev/null; then
+                say "The Flatpak install is removed by themepark uninstall, or by this script with --flatpak --uninstall."
+            fi
+            die "There is no install in $DEFAULT_DIR (--dir names another folder)."
+        fi
+    fi
+    full_dir
+    unsafe_path "$DIR" && die "Not removing \"$(printf '%s' "$DIR" | tr '\n' ' ')\": it is not an install folder."
+    [ ! -L "$DIR" ] || die "$DIR is a link, not an install folder, so nothing was removed."
+    [ -d "$DIR" ] || die "There is no install in $DIR."
+    real=$(cd "$DIR" && pwd -P) || die "Couldn't open $DIR."
+    unsafe_path "$real" && die "Not removing \"$DIR\": it is not an install folder."
+    { [ -e "$DIR/.tpw-installer" ] || [ -e "$DIR/channel.txt" ]; } \
+        || die "$DIR is not an install made by this script, so nothing was removed."
+    # never the data folder, a folder in it or a folder that holds it
+    data_real=$DATA
+    if [ -d "$DATA" ]; then data_real=$(cd "$DATA" && pwd -P) || data_real=$DATA; fi
+    for d in "$DIR" "$real"; do
+        for e in "$DATA" "$data_real"; do
+            case "$d/" in "$e/"*) die "$DIR is the launcher's data folder or in it, so nothing was removed." ;; esac
+            case "$e/" in "$d/"*) die "$DIR holds the launcher's data folder, so nothing was removed." ;; esac
+        done
+    done
+    running=$(install_processes)
+    [ -z "$running" ] || die "The launcher or a game of this install is running (process ${running% }). Quit it, then run this again."
+
+    ask_both "Remove STP-TPW Launcher from $DIR? [y/N]" \
+        "Also delete your games, saves and settings in $DATA? This cannot be undone. [y/N]"
+    cd / || die "Couldn't leave $DIR."   # themepark uninstall runs in DIR
+    STEP_TOTAL=3
+    [ "$REMOVE_DATA" = 0 ] || STEP_TOTAL=4
+
+    if [ "$OS" = linux ]; then
+        step "Removing STP/TPW Launcher from the applications menu"
+        remove_entry_file
+    else
+        step "Removing STP/TPW Launcher from Applications"
+        remove_app
+    fi
+
+    step "Removing the themepark command"
+    # this DIR's line, a Mac's and Linux's (each profile has at most one line with CMD_MARK: put_line)
+    # shellcheck disable=SC2016  # $PATH is for the profile to expand
+    mac_line=$(printf 'export PATH="$PATH:%s/bin"  %s' "$DIR" "$CMD_MARK")
+    # shellcheck disable=SC2016  # $PATH is for the profile to expand
+    linux_line=$(printf 'case ":$PATH:" in *":%s/bin:"*) ;; *) export PATH="$PATH:%s/bin" ;; esac  %s' "$DIR" "$DIR" "$CMD_MARK")
+    while IFS= read -r profile; do
+        drop_line "$mac_line" "$profile"
+        drop_line "$linux_line" "$profile"
+    done <<EOF
+$(profiles)
+EOF
+
+    step "Removing the install folder"
+    failed=0
+    for name in $OWN_ENTRIES; do
+        remove_entry "$name" || failed=1
+    done
+    if rmdir -- "$DIR" 2>/dev/null; then
+        info "Removed $DIR"
+    elif [ -d "$DIR" ]; then
+        say "These were not made by this installer, so they were kept, and $DIR with them:"
+        for left in "$DIR"/* "$DIR"/.[!.]* "$DIR"/..?*; do
+            if [ -e "$left" ] || [ -L "$left" ]; then say "  $left"; fi
+        done
+    fi
+    [ "$failed" = 0 ] || die "Some of $DIR could not be removed (above). Close anything using it and run this again."
+
+    if [ "$REMOVE_DATA" = 1 ]; then
+        step "Deleting your games, saves and settings"
+        if [ -L "$DATA" ]; then
+            rm -f -- "${DATA:?}" || die "Couldn't remove the link $DATA."
+            say "Removed the link $DATA (the folder it points to is kept)."
+        elif [ -d "$DATA" ]; then
+            rm -rf -- "${DATA:?}" || die "Couldn't delete $DATA."
+            say "Deleted $DATA."
+        else
+            say "There was no data folder ($DATA)."
+        fi
+        say "STP/TPW Launcher is removed, with your games, saves and settings."
+    else
+        say "STP/TPW Launcher is removed. Your games, saves and settings are kept in $DATA,"
+        say "where a new install finds them. To remove them too, delete that folder, or run this again with --all."
+    fi
+    say "New ${WINDOW}s have no themepark command (this one may still know it until it is closed)."
+    finish_ok uninstalled
+}
+
 # ---- Linux: the Flatpak install (--flatpak)
 #
 # The other way to install on Linux: the release's Flatpak (flatpak/, devtools/flatpak.sh), the one file
@@ -2671,7 +3014,10 @@ run_install() {
 # the PATH with a line of its own (FLATPAK_MARK), so that it and an install built from source never take each other's
 # line. The launcher in the sandbox cannot run this script, so its Update button says to type themepark update. The
 # game's files, saves and settings are the launcher's own, in the application's data folder
-# (~/.var/app/io.github.ThemeParkWorldDecomp.Launcher/data/STP-TPW Launcher); nothing here touches them. The output is
+# (~/.var/app/io.github.ThemeParkWorldDecomp.Launcher/data/STP-TPW Launcher); nothing here touches them, but for
+# --uninstall --all. `themepark uninstall` there fetches this script too and runs it with --flatpak --uninstall, which
+# asks as UNINSTALLING does, then runs flatpak uninstall --user (--delete-data with --all) and removes its themepark
+# command and PATH line (flatpak_uninstall). The output is
 # plain mode's lines (STEP n/N, RESULT ok VERSION, RESULT fail REASON), the same contract as above.
 #
 # Test hooks (the maintainers' tests): TPW_INSTALL_BUNDLE=FILE installs that bundle in place of the download,
@@ -2754,6 +3100,7 @@ flatpak_write_cmd() {
 $FLATPAK_MARK
 #   themepark             opens the launcher and returns at once
 #   themepark update      updates to the newest release: the installer is fetched from it and run in this window
+#   themepark uninstall   removes the Flatpak and this command, with the same installer (--all: your games and saves too)
 #   themepark --version   prints the launcher's version in this window (--help: its options)
 # Anything else goes to the launcher, which then runs in this window until it quits.
 app=$FLATPAK_APP
@@ -2761,6 +3108,10 @@ case "\${1:-}" in
     update)
         shift
         curl -fsSL "$installer" | sh -s -- --flatpak --update "\$@"
+        ;;
+    uninstall)
+        shift
+        curl -fsSL "$installer" | sh -s -- --flatpak --uninstall "\$@"
         ;;
     "")
         if command -v setsid >/dev/null 2>&1; then
@@ -2788,11 +3139,17 @@ flatpak_main() {
     REPO=${TPW_INSTALL_REPO:-https://github.com/ThemeParkWorldDecomp/tpw-port.git}
     UPDATE=0
     LAUNCH=1
+    UNINSTALL=0
+    NOT_UNINSTALL=""
     while [ $# -gt 0 ]; do
         case "$1" in
-            --flatpak | --plain | --stable) ;;
-            --update) UPDATE=1 ;;
-            --no-launch) LAUNCH=0 ;;
+            --flatpak | --plain) ;;
+            --stable) NOT_UNINSTALL=$1 ;;
+            --update) UPDATE=1 NOT_UNINSTALL=$1 ;;
+            --no-launch) LAUNCH=0 NOT_UNINSTALL=$1 ;;
+            --uninstall) UNINSTALL=1 ;;
+            --all) ALL=1 ;;
+            --yes) YES=1 ;;
             --dev) die "The Flatpak follows the releases only (a build of main is a bundle among the Actions page's artifacts)." ;;
             --dir | --dir=* | --stage | --swap-and-launch | --wait-pid | --wait-pid=*)
                 die "$1 is an option of the install built from source: the Flatpak has no install folder." ;;
@@ -2804,6 +3161,8 @@ flatpak_main() {
         esac
         shift
     done
+    [ "$UNINSTALL" = 0 ] || flatpak_uninstall
+    [ "$ALL$YES" = 00 ] || die "--all and --yes go with --uninstall."
     arm_traps
     STEP_TOTAL=4
     step "Checking what is needed"
@@ -2887,6 +3246,57 @@ flatpak_main() {
     finish_ok "$version"
 }
 
+# --flatpak --uninstall (and the Flatpak's themepark uninstall): runs flatpak uninstall --user for the launcher (with
+# --delete-data under --all, which deletes its data folder ~/.var/app/APP), then removes the themepark command in
+# ~/.local/bin when it is this script's and the PATH line written for it (FLATPAK_MARK).
+flatpak_uninstall() {
+    [ -z "$NOT_UNINSTALL" ] || die "$NOT_UNINSTALL does not go with --uninstall."
+    home=${TPW_INSTALL_HOME:-$HOME}
+    cmd="$home/.local/bin/themepark"
+    data="$home/.var/app/$FLATPAK_APP"
+    installed=0
+    if command -v "${TPW_INSTALL_FLATPAK:-flatpak}" >/dev/null 2>&1 && flatpak_cmd info --user "$FLATPAK_APP" >/dev/null 2>&1; then
+        installed=1
+    fi
+    ours=0
+    grep -qF "$FLATPAK_MARK" "$cmd" 2>/dev/null && ours=1
+    if [ "$installed" = 0 ] && [ "$ours" = 0 ]; then
+        if [ -e "$(linux_share)/STP-TPW-Launcher/.tpw-installer" ] || [ -e "$(linux_share)/STP-TPW-Launcher/channel.txt" ]; then
+            say "The install built from source is removed by themepark uninstall, or by this script with --uninstall."
+        fi
+        die "The Flatpak $FLATPAK_APP is not installed for this user."
+    fi
+    ask_both "Remove STP-TPW Launcher (the Flatpak $FLATPAK_APP)? [y/N]" \
+        "Also delete your games, saves and settings in $data? This cannot be undone. [y/N]"
+    STEP_TOTAL=2
+    step "Removing the Flatpak"
+    if [ "$installed" = 0 ]; then
+        info "The Flatpak is not installed: only its themepark command is left."
+    elif [ "$REMOVE_DATA" = 1 ]; then
+        flatpak_cmd uninstall --user -y --noninteractive --delete-data "$FLATPAK_APP" \
+            || die "flatpak uninstall failed (its lines above say why)."
+    else
+        flatpak_cmd uninstall --user -y --noninteractive "$FLATPAK_APP" \
+            || die "flatpak uninstall failed (its lines above say why)."
+    fi
+    step "Removing the themepark command"
+    if [ "$ours" = 1 ]; then
+        rm -f -- "${cmd:?}" && info "Removed $cmd"
+    fi
+    while IFS= read -r profile; do
+        drop_line "$(flatpak_path_line)" "$profile"
+    done <<EOF
+$(profiles)
+EOF
+    if [ "$REMOVE_DATA" = 1 ]; then
+        say "STP/TPW Launcher is removed, with your games, saves and settings."
+    else
+        say "STP/TPW Launcher is removed. Your games, saves and settings are kept in $data, where a new"
+        say "install finds them. To remove them too, run this again with --all (flatpak uninstall --delete-data $FLATPAK_APP)."
+    fi
+    finish_ok uninstalled
+}
+
 # ---- main
 
 # The folder the shared data (and the menu entry) go in on Linux: $XDG_DATA_HOME when it is set (to a full path, as
@@ -2924,6 +3334,22 @@ platform_words() {
     fi
 }
 
+# DIR as a full path: --dir . and --dir ./name mean the current folder and a folder in it, another relative one is in
+# the current folder, and a / or /. at the end goes ("$HOME/." is the home folder, which unsafe_path refuses).
+full_dir() {
+    while :; do
+        case "$DIR" in ./?*) DIR=${DIR#./} ;; *) break ;; esac
+    done
+    case "$DIR" in /*) ;; *) DIR="$PWD/$DIR" ;; esac
+    while :; do
+        case "$DIR" in
+            ?*/) DIR=${DIR%/} ;;
+            ?*/.) DIR=${DIR%/.} ;;
+            *) break ;;
+        esac
+    done
+}
+
 main() {
     # Test hook: the text on standard input, scrubbed, is appended to the file TPW_INSTALL_SCRUB (and shown as it is).
     if [ -n "${TPW_INSTALL_SCRUB:-}" ]; then
@@ -2939,6 +3365,8 @@ main() {
     WAIT_PID=""
     LAUNCH=1
     PLAIN=0
+    UNINSTALL=0
+    NOT_UNINSTALL=""   # the last option given that --uninstall does not take
     GIT_TERMINAL_PROMPT=0   # a wrong address must fail, never wait for a password nobody sees
     export GIT_TERMINAL_PROMPT
     # A Mac or Linux (any other system is refused by check_computer, in the Mac's words), and on Linux --flatpak, which
@@ -2956,24 +3384,27 @@ main() {
 
     while [ $# -gt 0 ]; do
         case "$1" in
-            --dev) CHANNEL=dev ;;
-            --stable) CHANNEL=stable ;;
+            --dev) CHANNEL=dev NOT_UNINSTALL=--dev ;;
+            --stable) CHANNEL=stable NOT_UNINSTALL=--stable ;;
+            --uninstall) UNINSTALL=1 ;;
+            --all) ALL=1 ;;
+            --yes) YES=1 ;;
             --dir)
                 [ $# -ge 2 ] || die "--dir needs a folder."
                 DIR=$2
                 shift
                 ;;
             --dir=*) DIR=${1#--dir=} ;;
-            --update) UPDATE=1 ;;
-            --stage) STAGE=1 ;;
-            --swap-and-launch) SWAP=1 ;;
+            --update) UPDATE=1 NOT_UNINSTALL=--update ;;
+            --stage) STAGE=1 NOT_UNINSTALL=--stage ;;
+            --swap-and-launch) SWAP=1 NOT_UNINSTALL=--swap-and-launch ;;
             --wait-pid)
                 [ $# -ge 2 ] || die "--wait-pid needs a process number."
-                WAIT_PID=$2
+                WAIT_PID=$2 NOT_UNINSTALL=--wait-pid
                 shift
                 ;;
-            --wait-pid=*) WAIT_PID=${1#--wait-pid=} ;;
-            --no-launch) LAUNCH=0 ;;
+            --wait-pid=*) WAIT_PID=${1#--wait-pid=} NOT_UNINSTALL=--wait-pid ;;
+            --no-launch) LAUNCH=0 NOT_UNINSTALL=--no-launch ;;
             --plain) PLAIN=1 ;;
             -h | --help)
                 usage
@@ -2983,6 +3414,9 @@ main() {
         esac
         shift
     done
+    # an uninstall is plain mode's lines and its questions, never the progress view
+    [ "$UNINSTALL" = 0 ] || run_uninstall
+    [ "$ALL$YES" = 00 ] || die "--all and --yes go with --uninstall."
     ui_start
     [ "$STAGE" = 0 ] || [ "$UPDATE" = 1 ] || die "--stage goes with --update."
     [ "$SWAP" = 0 ] || [ "$UPDATE" = 0 ] || die "--swap-and-launch does not go with --update."
@@ -2990,18 +3424,7 @@ main() {
     case "$WAIT_PID" in *[!0-9]*) die "--wait-pid needs a process number." ;; esac
 
     [ -n "$DIR" ] || DIR=$DEFAULT_DIR
-    # --dir . and --dir ./name mean the current folder and a folder in it; "$HOME/." is the home folder, which is refused
-    while :; do
-        case "$DIR" in ./?*) DIR=${DIR#./} ;; *) break ;; esac
-    done
-    case "$DIR" in /*) ;; *) DIR="$PWD/$DIR" ;; esac
-    while :; do
-        case "$DIR" in
-            ?*/) DIR=${DIR%/} ;;
-            ?*/.) DIR=${DIR%/.} ;;
-            *) break ;;
-        esac
-    done
+    full_dir
     # (a line break in the name must not split the one RESULT line)
     unsafe_path "$DIR" && die "Not using \"$(printf '%s' "$DIR" | tr '\n' ' ')\" as the install folder. Choose another with --dir."
     # make and the shell lines of the Makefile cannot hold these in a folder name: the build would fail after the download
