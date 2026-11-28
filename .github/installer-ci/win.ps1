@@ -14,7 +14,7 @@
 # `irm ... | iex` does (Invoke-Line), and as a file in a new Windows PowerShell, as the launcher's updater does
 # (Invoke-File). Stopping a run in the middle ends the whole process tree (taskkill /T), as the updater does.
 #
-# Cases: fresh legacy rerun updater dev tags refusals paths missing nogit buildfail interrupt interrupt_first tui
+# Cases: fresh legacy rerun updater dev tags refusals paths missing nogit buildfail interrupt interrupt_first tui winpath
 #   real     one real build, from a local tag of the CI checkout (needs TPW_CI_SOURCE: the checkout to take)
 #   public   the one-liner a player runs, against the newest real release (manual workflow only)
 #   shots    the same install, then pictures of the screen: PowerShell in front, themepark typed, the launcher's window
@@ -171,7 +171,7 @@ function Restore-Base {
     $env:APPDATA = $Base.APPDATA
     $env:Path = $Base.Path
     $env:SystemRoot = $Base.SystemRoot
-    Remove-Item -Path Env:TPW_INSTALL_REPO, Env:TPW_INSTALL_PROGRAMS, Env:TPW_INSTALL_STUB, Env:TPW_INSTALL_STUB_VERSION, Env:TPW_FAKE_BUILD, Env:TPW_INSTALL_VIEW -ErrorAction SilentlyContinue
+    Remove-Item -Path Env:TPW_INSTALL_REPO, Env:TPW_INSTALL_PROGRAMS, Env:TPW_INSTALL_STUB, Env:TPW_INSTALL_STUB_VERSION, Env:TPW_FAKE_BUILD, Env:TPW_INSTALL_VIEW, Env:TPW_INSTALL_ANSWERS -ErrorAction SilentlyContinue
     Set-Location -LiteralPath $Base.Location
 }
 
@@ -1868,7 +1868,149 @@ function Invoke-Case_tui {
     Remove-Item -Path Env:TPW_FAKE_BUILD, Env:TPW_INSTALL_VIEW -ErrorAction SilentlyContinue
 }
 
-$all = @('fresh', 'legacy', 'rerun', 'updater', 'dev', 'tags', 'refusals', 'paths', 'missing', 'nogit', 'buildfail', 'interrupt', 'interrupt_first', 'tui')
+# The install folder's question (install.ps1, THE INSTALL FOLDER), answered through TPW_INSTALL_ANSWERS (each answer
+# ends with |, "|" is Enter): Enter keeps the default; refusals (Program Files, the data folder, a folder with other
+# files in it, whose FOLDER\STP-TPW-Launcher is then suggested) and a folder typed in, with a space and a non-ASCII
+# letter; themepark update in it; the line run again without -Dir finds it through the Start menu shortcut and asks
+# nothing; the runs that never ask; and the install removed by hand (folder, shortcut, Path entry), after which the
+# line asks again.
+function Invoke-WinpathLine([string]$answers, [hashtable]$Options) {
+    if ($null -eq $Options) { $Options = @{} }
+    $Options['NoLaunch'] = $true
+    if ($answers) { $env:TPW_INSTALL_ANSWERS = $answers } else { Remove-Item -Path Env:TPW_INSTALL_ANSWERS -ErrorAction SilentlyContinue }
+    try { return ,(Invoke-Line $Options) } finally { Remove-Item -Path Env:TPW_INSTALL_ANSWERS -ErrorAction SilentlyContinue }
+}
+
+function Invoke-Case_winpath {
+    # Enter keeps the default folder; the next run is an install there and asks nothing
+    New-Case 'winpath_default'
+    Initialize-Fake
+    New-FakeRelease '0.0.1'
+    $out = Invoke-WinpathLine '|'
+    Assert-Ok $out '0.0.1'
+    Expect-Text $out "Install folder: $script:Dir"
+    Expect-Text $out 'Press Enter to install there, or type another folder.'
+    Assert-Build $script:Dir '0.0.1' 'stable'
+    Assert-Shortcut $script:Dir
+    Assert-UserPathOnce $script:Dir
+    $out = Invoke-WinpathLine 'never asked|'
+    Assert-Ok $out '0.0.1'
+    Expect-NoText $out 'Install folder:'
+    Expect-Text $out 'Already up to date: version 0.0.1.'
+
+    # the runs that never ask: -Update, -Yes, -Dir (the answers would be refused: Program Files)
+    New-Case 'winpath_never'
+    Initialize-Fake
+    New-FakeRelease '0.0.1'
+    $refused = Join-Path $env:ProgramFiles 'STP-TPW-Launcher'
+    $out = Invoke-WinpathLine "$refused|" @{ Update = $true }
+    Assert-Fail $out 'There is no install in'
+    Expect-NoText $out 'Install folder:'
+    # answers that run out after a refusal: nothing is made
+    $out = Invoke-WinpathLine "$refused|"
+    Assert-Fail $out 'No install folder was chosen'
+    Expect-Text $out "Not $refused`: it is inside $env:ProgramFiles, which needs administrator rights."
+    if (Test-Path -LiteralPath $refused) { Bad "a refused folder was made: $refused" }
+    if (Test-Path -LiteralPath $script:Dir) { Bad 'a run with no folder chosen made the default folder' }
+    if (Test-Path -LiteralPath $script:Programs) { Bad 'a run with no folder chosen made the Start menu shortcut' }
+    Assert-UserPathNone $script:Dir
+    $out = Invoke-WinpathLine "$refused|" @{ Yes = $true }
+    Assert-Ok $out '0.0.1'
+    Expect-NoText $out 'Install folder:'
+    Assert-Build $script:Dir '0.0.1' 'stable'
+    $other = Join-Path $script:C 'other place'
+    $out = Invoke-WinpathLine "$refused|" @{ Dir = $other }
+    Assert-Ok $out '0.0.1'
+    Expect-NoText $out 'Install folder:'
+    Assert-Build $other '0.0.1' 'stable'
+    if (Test-Path -LiteralPath $refused) { Bad "a refused folder was made: $refused" }
+
+    # a folder with other files in it: left alone, and FOLDER\STP-TPW-Launcher, suggested next, is taken with Enter
+    New-Case 'winpath_suggest'
+    Initialize-Fake
+    New-FakeRelease '0.0.1'
+    $foreign = Join-Path $script:C 'my files'
+    [void](New-Item -ItemType Directory -Force -Path $foreign)
+    Write-Text (Join-Path $foreign 'file.txt') "mine`n"
+    $out = Invoke-WinpathLine "$foreign||"
+    Assert-Ok $out '0.0.1'
+    Expect-Text $out "$foreign has other files in it and is not an install, so it is left alone."
+    $inside = Join-Path $foreign 'STP-TPW-Launcher'
+    Expect-Text $out "Install folder: $inside"
+    Assert-Build $inside '0.0.1' 'stable'
+    Expect-Eq "what $foreign holds" (@(Get-ChildItem -LiteralPath $foreign -Force -Name | Sort-Object) -join ' ') 'file.txt STP-TPW-Launcher'
+    if (Test-Path -LiteralPath $script:Dir) { Bad 'the default folder was made' }
+
+    # a folder of the player's own, typed (in quotes) after three refusals
+    New-Case 'winpath_custom'
+    Initialize-Fake
+    New-FakeRelease '0.0.1'
+    Add-SeedData
+    $dataBefore = Get-Snapshot $script:Data
+    $foreign = Join-Path $script:C 'foreign'
+    [void](New-Item -ItemType Directory -Force -Path $foreign)
+    Write-Text (Join-Path $foreign 'file.txt') "mine`n"
+    $foreignBefore = Get-Snapshot $foreign
+    $custom = Join-Path $script:C ('My Games ' + [char]0xE9 + 't' + [char]0xE9 + '\STP TPW')
+    $answers = (Join-Path $env:ProgramFiles 'TPW') + '|' + (Join-Path $script:Data 'x') + '|' + $foreign + '|"' + $custom + '"|'
+    $out = Invoke-WinpathLine $answers
+    Assert-Ok $out '0.0.1'
+    Expect-Text $out "Install folder: $script:Dir"
+    Expect-Text $out 'which needs administrator rights'
+    Expect-Text $out "it is the launcher's data folder"
+    Expect-Text $out 'has other files in it and is not an install'
+    Assert-Same 'a foreign folder' $foreignBefore (Get-Snapshot $foreign)
+    Assert-Build $custom '0.0.1' 'stable'
+    Assert-Shortcut $custom
+    Assert-UserPathOnce $custom
+    Assert-NewWindow $custom '0.0.1'
+    if (Test-Path -LiteralPath $script:Dir) { Bad 'the default folder was made' }
+    if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'TPW')) { Bad 'a folder in Program Files was made' }
+    # themepark update, typed in a new window, updates the folder it is in
+    New-FakeRelease '0.0.2'
+    $out = Invoke-NewWindow $custom 'powershell.exe' 'themepark update -NoLaunch'
+    Assert-Ok $out '0.0.2'
+    Assert-Build $custom '0.0.2' 'stable'
+    Assert-NewWindow $custom '0.0.2'
+    # the line again, without -Dir: the shortcut's install is found and updated, nothing is asked (the answers are left)
+    New-FakeRelease '0.0.3'
+    $out = Invoke-WinpathLine 'never asked|'
+    Assert-Ok $out '0.0.3'
+    Expect-Text $out "Found the install in $custom (the Start menu shortcut points at it)."
+    Expect-NoText $out 'Install folder:'
+    Assert-Build $custom '0.0.3' 'stable'
+    Assert-Shortcut $custom
+    Assert-UserPathOnce $custom
+    $out = Invoke-WinpathLine ''
+    Assert-Ok $out '0.0.3'
+    Expect-Text $out 'Already up to date: version 0.0.3.'
+    Expect-Text $out "Found the install in $custom"
+    if (Test-Path -LiteralPath $script:Dir) { Bad 'the default folder was made' }
+    # removed by hand, as themepark.cmd says (there is no uninstall command): the folder, the shortcut, the Path entry
+    $bin = Join-Path $custom 'bin'
+    $kept = @(Get-UserPathEntries | Where-Object { $_.TrimEnd('\') -ine $bin })
+    [Environment]::SetEnvironmentVariable('Path', ($kept -join ';'), 'User')
+    Remove-Item -LiteralPath (Join-Path $script:Programs 'STP-TPW Launcher.lnk') -Force
+    foreach ($i in 1..20) {
+        Remove-Item -LiteralPath $custom -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $custom)) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (Test-Path -LiteralPath $custom) { Bad "$custom could not be deleted" }
+    Assert-UserPathNone $custom
+    # the line after that is a fresh install again, and asks
+    $out = Invoke-WinpathLine '|'
+    Assert-Ok $out '0.0.3'
+    Expect-Text $out "Install folder: $script:Dir"
+    Expect-NoText $out 'Found the install in'
+    Assert-Build $script:Dir '0.0.3' 'stable'
+    Assert-Shortcut $script:Dir
+    Assert-UserPathOnce $script:Dir
+    Assert-UserPathNone $custom
+    Assert-Same 'the data folder' $dataBefore (Get-Snapshot $script:Data)
+}
+
+$all = @('fresh', 'legacy', 'rerun', 'updater', 'dev', 'tags', 'refusals', 'paths', 'missing', 'nogit', 'buildfail', 'interrupt', 'interrupt_first', 'tui', 'winpath')
 if (-not $Cases -or $Cases.Count -eq 0) { $Cases = $all }
 $failed = @()
 foreach ($c in $Cases) {

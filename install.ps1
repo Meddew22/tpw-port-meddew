@@ -9,7 +9,9 @@
 # Options (install.sh on a Mac takes the same ones as --dev, --dir and so on):
 #   -Dev              follow main (the next version, still being made) instead of the newest release
 #   -Stable           follow the newest release (the default; switches an install made with -Dev back)
-#   -Dir PATH         the install folder (default: %LOCALAPPDATA%\STP-TPW-Launcher, which no clone uses)
+#   -Dir PATH         the install folder (default: %LOCALAPPDATA%\STP-TPW-Launcher, which no clone uses); without it
+#                     a fresh install run in a console asks (THE INSTALL FOLDER)
+#   -Yes              do not ask anything: install in the default folder, or -Dir
 #   -Update           update an existing install without asking anything (to the newest release unless -Dev)
 #   -Stage            with -Update: build the new version into DIR\build-next and stop there
 #   -SwapAndLaunch    switch DIR\build-next in as DIR\build (the old one is kept as DIR\build-prev), then start it
@@ -33,6 +35,21 @@
 #   .tpw-installer   marks the folder as this script's, so that it never writes into a folder that is somebody else's
 # Game files and saves are not in DIR (they are in the launcher's data folder, %APPDATA%\STP-TPW Launcher), and this
 # script never touches them.
+#
+# THE INSTALL FOLDER. A fresh install that a person runs in a console asks where to install, as Windows installers do,
+# before anything is done: the default folder is shown, Enter keeps it, or the player types another (checked by
+# Test-ChosenFolder: not a drive or one of the folders Windows keeps, not inside Program Files or Windows, which need
+# administrator rights, not the launcher's data folder, not a folder that has other files in it and is not an
+# install, which gives FOLDER\STP-TPW-Launcher as the next suggestion, and a folder that can be made; a refusal says
+# why and asks again; spaces and non-ASCII letters are fine). Nothing records the choice but the folder itself: the
+# themepark command, the launcher's Update button (launcher/ui/updater.cpp, from the folder of the program that runs)
+# and the Start menu shortcut all follow the folder they are in, and DIR\bin is the Path entry. So a run without -Dir
+# looks for an install in this order: the default folder, when it is an install; else the folder the Start menu
+# shortcut points at (DIR\build\tpw_launcher.exe), when it is an install with its clone (it is written again at every
+# run, so it is the newest); else it is a fresh install. An install that is found is updated, never asked about.
+# Never asked: -Dir, -Update, -Stage, -SwapAndLaunch, -Yes, the CI (CI set), input or output that is not a console
+# (the updater, a pipe, a log), or a PowerShell that is not interactive; those take the default folder. Moving an
+# install is not done: install again elsewhere and delete the old folder.
 #
 # ONE LINE FOR EVERYONE. The same line installs, and run again it updates. Without -Dev it always follows the newest
 # release, also on an install made with -Dev, which it switches back and says so (the maintainer, 2026-10-25: a player is on main
@@ -115,7 +132,10 @@
 # it too), of version TPW_INSTALL_STUB_VERSION when set (a newer one stands in for a new release).
 # TPW_INSTALL_VIEW=plain, lines or vt forces that view of the output, whatever the output is (the CI runs the progress
 # view through a pipe with it). TPW_INSTALL_PROGRAMS names the folder the Start menu shortcut goes in, so that a test
-# never writes the Start menu of the account it runs under.
+# never writes the Start menu of the account it runs under. TPW_INSTALL_ANSWERS asks the install folder's question
+# whatever the console is (not with -Yes or the options that never ask), with the typed lines taken from it instead
+# of the keyboard: each answer ends with |, so "|" is Enter once and "D:\Games|" types D:\Games; when they run out the
+# run fails.
 #
 # This file is plain ASCII on purpose: Windows PowerShell reads a file without a byte order mark as ANSI.
 
@@ -130,6 +150,7 @@ param(
     [string]$WaitPid = '',
     [switch]$NoLaunch,
     [switch]$Plain,
+    [switch]$Yes,
     [switch]$Help,
     # anything else, refused below with a RESULT line
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
@@ -179,12 +200,13 @@ $TpwInstallCode = @(& {
         Write-Host 'Options:'
         Write-Host '  -Dev             follow main (the next version, still being made) instead of the newest release'
         Write-Host '  -Stable          follow the newest release (the default; switches an install made with -Dev back)'
-        Write-Host '  -Dir PATH        the install folder (default: %LOCALAPPDATA%\STP-TPW-Launcher)'
+        Write-Host '  -Dir PATH        the install folder (default: %LOCALAPPDATA%\STP-TPW-Launcher; a fresh install asks)'
         Write-Host '  -Update          update an existing install without asking anything (to the newest release unless -Dev)'
         Write-Host '  -Stage           with -Update: build the new version into DIR\build-next and stop there'
         Write-Host '  -SwapAndLaunch   switch DIR\build-next in as DIR\build (the old one is kept as DIR\build-prev), then start it'
         Write-Host '  -WaitPid PID     with -SwapAndLaunch: first wait for that process (the running launcher) to exit'
         Write-Host '  -NoLaunch        do not start the launcher at the end'
+        Write-Host '  -Yes             do not ask anything: install in the default folder, or -Dir'
         Write-Host '  -Plain           one line per step and the build''s whole output, no colour, no redrawing (what a file gets)'
         Write-Host '  -Help            this text'
         Write-Host ''
@@ -860,6 +882,135 @@ $TpwInstallCode = @(& {
             if ($path.TrimEnd('\') -eq $s.TrimEnd('\')) { return $true }
         }
         return $false
+    }
+
+    # ---- the install folder (THE INSTALL FOLDER above)
+
+    # True when the full path $path is $folder or inside it.
+    function Test-Inside([string]$path, [string]$folder) {
+        if (-not $folder) { return $false }
+        try { $folder = [System.IO.Path]::GetFullPath($folder).TrimEnd('\') } catch { return $false }
+        $p = $path.TrimEnd('\')
+        return ($p -ieq $folder -or $p.StartsWith($folder + '\', [System.StringComparison]::OrdinalIgnoreCase))
+    }
+
+    # True when $path has this script's mark or channel.txt (an install, or one that was started).
+    function Test-Ours([string]$path) {
+        return ((Test-Path -LiteralPath (Join-Path $path '.tpw-installer')) -or (Test-Path -LiteralPath (Join-Path $path 'channel.txt')))
+    }
+
+    # The install the Start menu shortcut points at (DIR\build\tpw_launcher.exe), or '' when there is none, or when that
+    # folder is not an install of this script's with its clone.
+    function Find-ShortcutInstall {
+        $programs = Get-ProgramsFolder
+        if (-not $programs) { return '' }
+        $lnk = Join-Path $programs $ShortcutName
+        if (-not (Test-Path -LiteralPath $lnk -PathType Leaf)) { return '' }
+        try {
+            $shell = New-Object -ComObject WScript.Shell
+            $target = [string]$shell.CreateShortcut($lnk).TargetPath
+        } catch { return '' }
+        if (-not $target -or [System.IO.Path]::GetFileName($target) -ine 'tpw_launcher.exe') { return '' }
+        $build = Split-Path -Parent $target
+        if (-not $build -or (Split-Path -Leaf $build) -ine 'build') { return '' }
+        $found = (Split-Path -Parent $build).TrimEnd('\')
+        if ((Test-UnsafePath $found) -or -not (Test-Ours $found) -or -not (Test-Path -LiteralPath (Join-Path $found 'source\.git'))) { return '' }
+        return $found
+    }
+
+    # True when the install folder is asked for: a person at a console, or the test hook (THE INSTALL FOLDER).
+    function Test-AskFolder {
+        if ($Yes -or $Update -or $Stage -or $SwapAndLaunch) { return $false }
+        if ($null -ne $env:TPW_INSTALL_ANSWERS) { return $true }
+        if ($env:CI) { return $false }
+        if (-not [Environment]::UserInteractive) { return $false }
+        try { if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false } } catch { return $false }
+        return $true
+    }
+
+    # The test hook's answers, in order (TPW_INSTALL_ANSWERS: each ends with |).
+    $Answers = $null
+    if ($null -ne $env:TPW_INSTALL_ANSWERS) {
+        $Answers = New-Object System.Collections.Queue
+        $parts = $env:TPW_INSTALL_ANSWERS.Split('|')
+        for ($i = 0; $i -lt $parts.Count - 1; $i++) { $Answers.Enqueue($parts[$i]) }
+    }
+
+    # One typed line, or $null when there is none (the test hook's answers ran out).
+    function Read-Answer {
+        if ($null -ne $Answers) {
+            if ($Answers.Count -eq 0) { Write-Host ''; return $null }
+            $a = [string]$Answers.Dequeue()
+            Write-Host $a
+            return $a
+        }
+        return Read-Host
+    }
+
+    # The folder a typed line names, as a full path (quotes dropped, %VARS% and a leading ~ expanded, a relative one
+    # taken from the current folder, as -Dir), or '' when it is no folder name.
+    function ConvertFrom-Answer([string]$text) {
+        $t = $text.Trim()
+        if ($t.Length -ge 2 -and (($t[0] -eq '"' -and $t[-1] -eq '"') -or ($t[0] -eq "'" -and $t[-1] -eq "'"))) { $t = $t.Substring(1, $t.Length - 2).Trim() }
+        $t = [Environment]::ExpandEnvironmentVariables($t)
+        if ($t -eq '~' -or $t.StartsWith('~\') -or $t.StartsWith('~/')) { $t = $env:USERPROFILE + $t.Substring(1) }
+        if (-not $t) { return '' }
+        try {
+            return [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $t)).TrimEnd('\')
+        } catch { return '' }
+    }
+
+    # Why $path cannot be the install folder, '' when it can (it is then made, empty, so that it is known to be
+    # possible), or 'notempty' for a folder that has other files in it and is not an install.
+    function Test-ChosenFolder([string]$path) {
+        if ($path.Contains(';') -or $path.Contains('%')) { return 'its name has a ; or a %, which the Path cannot hold.' }
+        foreach ($f in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, ${env:ProgramFiles(Arm)}, $env:ProgramW6432, $env:SystemRoot)) {
+            if (Test-Inside $path $f) { return "it is inside $f, which needs administrator rights. This installer installs for you alone, without them." }
+        }
+        if (Test-UnsafePath $path) { return 'it is a drive or one of the folders Windows keeps. Type a new folder inside it.' }
+        if (Test-Inside $path (Join-Path $env:APPDATA 'STP-TPW Launcher')) { return "it is the launcher's data folder, where your games and saves are kept." }
+        if (Test-Path -LiteralPath $path -PathType Leaf) { return 'it is a file.' }
+        if ((Test-Path -LiteralPath $path -PathType Container) -and -not (Test-Ours $path) -and
+            $null -ne (Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            return 'notempty'
+        }
+        try { [void][System.IO.Directory]::CreateDirectory($path) } catch {
+            $e = $_.Exception
+            if ($e.InnerException) { $e = $e.InnerException }
+            return "the folder could not be made ($(("$($e.Message)" -replace '\s+', ' ').Trim()))."
+        }
+        return ''
+    }
+
+    # Asks where to install, with $default as the first suggestion; the folder chosen, as a full path.
+    function Select-InstallFolder([string]$default) {
+        $suggest = $default
+        $vt = $Ui.Mode -eq 'vt'
+        foreach ($n in 1..20) {
+            Write-Host ''
+            Write-Host "  Install folder: $($C.Cyan)$suggest$($C.Rst)"
+            Write-Host '  Press Enter to install there, or type another folder.'
+            if ($vt) { Write-Host -NoNewline ($C.Esc + '[?25h') }
+            Write-Host -NoNewline "  $($C.Cyan)>$($C.Rst) "
+            $answer = Read-Answer
+            if ($vt) { Write-Host -NoNewline ($C.Esc + '[?25l') }
+            if ($null -eq $answer) { Fail 'No install folder was chosen.' }
+            $path = $suggest
+            if (-not [string]::IsNullOrWhiteSpace($answer)) { $path = ConvertFrom-Answer $answer }
+            if (-not $path) { Write-Host "  $($C.Yellow)That is not a folder name.$($C.Rst)"; continue }
+            $why = Test-ChosenFolder $path
+            if (-not $why) {
+                Write-Host ''
+                return $path
+            }
+            if ($why -eq 'notempty') {
+                Write-Host "  $($C.Yellow)$path has other files in it and is not an install, so it is left alone.$($C.Rst)"
+                $suggest = Join-Path $path 'STP-TPW-Launcher'
+            } else {
+                Write-Host "  $($C.Yellow)Not $path`: $why$($C.Rst)"
+            }
+        }
+        Fail 'No install folder was chosen.'
     }
 
     function Test-Link([string]$path) {
@@ -2006,7 +2157,20 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
         if ($Dev) { $St.Channel = 'dev' }
         if ($Stable) { $St.Channel = 'stable' }
 
-        if (-not $Dir) { $Dir = Join-Path $env:LOCALAPPDATA 'STP-TPW-Launcher' }
+        # Without -Dir: the default folder when it is an install, else the install the Start menu shortcut points at,
+        # else a fresh install, which asks where when a person runs it (THE INSTALL FOLDER).
+        if (-not $Dir) {
+            $Dir = Join-Path $env:LOCALAPPDATA 'STP-TPW-Launcher'
+            if (-not (Test-Ours $Dir)) {
+                $found = Find-ShortcutInstall
+                if ($found) {
+                    $Dir = $found
+                    Say "Found the install in $found (the Start menu shortcut points at it)."
+                } elseif (Test-AskFolder) {
+                    $Dir = Select-InstallFolder ([System.IO.Path]::GetFullPath($Dir).TrimEnd('\'))
+                }
+            }
+        }
         # A relative folder is taken from the current one; GetFullPath takes out . and .. (Combine keeps a full path).
         $Dir = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $Dir)).TrimEnd('\')
         if (Test-UnsafePath $Dir) { Fail "Not using `"$Dir`" as the install folder. Choose another with -Dir." }

@@ -401,11 +401,11 @@ jobs:
           Get-Content -LiteralPath $log
           exit 0
       # Only -Dev gives main, every time: the plain line switches a dev install back to the newest release, and says so.
-      # Its own LOCALAPPDATA, so that the default folder is a new one.
+      # Its own LOCALAPPDATA and Programs folder, so that the default folder is a new one and no shortcut is followed.
       - name: A -Dev install, then the plain line, ends on the newest release
         shell: powershell
         env:
-          TPW_INSTALL_PROGRAMS: ${{ runner.temp }}\programs
+          TPW_INSTALL_PROGRAMS: ${{ runner.temp }}\programs-dev
         run: |
           $env:TPW_INSTALL_STUB = '1'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'localappdata-dev'
@@ -435,7 +435,7 @@ jobs:
       - name: A -Dev install, then -Update with no option, ends on the newest release
         shell: powershell
         env:
-          TPW_INSTALL_PROGRAMS: ${{ runner.temp }}\programs
+          TPW_INSTALL_PROGRAMS: ${{ runner.temp }}\programs-dev-update
         run: |
           $env:TPW_INSTALL_STUB = '1'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'localappdata-dev-update'
@@ -482,11 +482,12 @@ jobs:
       # A PC without Git: the installer fetches MinGit into DIR\tools\MinGit (checked against the SHA-256 pinned in
       # install.ps1) and runs it from there; nothing goes on the Path for it, and the next run uses the fetched one. The
       # stand-in clones nothing but still looks for Git; the nogit case of installer-broad.yml clones and builds with the
-      # fetched one. Its own LOCALAPPDATA, so that the default folder is a new one.
+      # fetched one. Its own LOCALAPPDATA and Programs folder, so that the default folder is a new one and no shortcut is
+      # followed.
       - name: No Git on the Path, so the installer fetches one
         shell: powershell
         env:
-          TPW_INSTALL_PROGRAMS: ${{ runner.temp }}\programs
+          TPW_INSTALL_PROGRAMS: ${{ runner.temp }}\programs-nogit
         run: |
           $env:TPW_INSTALL_STUB = '1'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'localappdata-nogit'

@@ -10,10 +10,11 @@
 # the README's old way, with saves and settings, which must stay byte for byte as it was and be named; the line run
 # again with nothing new (nothing changes) and with a newer release (updates); the launcher's Update button
 # (--update --stage, then --swap-and-launch); a --dev install, then the plain line and --update, which move it to the
-# newest release; which tags are releases; refusals; folders with spaces, apostrophes and non-ASCII letters; tools the
-# machine lacks (a plain message, nothing half-installed, exit not 0); a build that fails; an install stopped in the
-# middle (the one in use keeps working, the next run recovers). After each: themepark works in a new shell, the launcher
-# starts, saves and settings are untouched. The cases are split in groups so that each job stays well under 20 minutes.
+# newest release; which tags are releases; refusals; the install folder's question (Windows); folders with spaces,
+# apostrophes and non-ASCII letters; tools the machine lacks (a plain message, nothing half-installed, exit not 0); a
+# build that fails; an install stopped in the middle (the one in use keeps working, the next run recovers). After each:
+# themepark works in a new shell, the launcher starts, saves and settings are untouched. The cases are split in groups
+# so that each job stays well under 20 minutes.
 # On Linux the build's packages take the place of the tools a machine lacks (against stand-ins for apt-get and sudo),
 # and the Flatpak install has a case of its own; the linux-distros jobs run the package step for real, as root, in
 # Fedora and Arch containers (dnf's and pacman's lists of the packages), then a few cases there.
@@ -121,7 +122,7 @@ jobs:
         os: [windows-2022, windows-2025, windows-11-arm]
         cases:
           - fresh legacy rerun
-          - updater dev tags refusals tui
+          - updater dev tags refusals tui winpath
           - paths missing nogit buildfail interrupt interrupt_first
     runs-on: ${{ matrix.os }}
     # The ARM runner is new and scarcer; its result is reported but does not fail the workflow yet (as in build.yml).

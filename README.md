@@ -14,7 +14,7 @@ and Linux. You need your own copy of the game.
 To install, run the command below. To update, rerun the same command or `themepark update`.
 
 ### Windows
-Run in PowerShell:
+Run in PowerShell. It asks where to install (press Enter for the usual folder):
 
 ```powershell
 irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1 | iex
@@ -37,7 +37,7 @@ The launcher opens when the installer finishes. After that, type `themepark` in 
 open the launcher from its install location below.
 
 Launcher locations:
-- **Windows:** `%LOCALAPPDATA%\STP-TPW-Launcher\build\tpw_launcher.exe`, also in the Start menu and Search
+- **Windows:** `%LOCALAPPDATA%\STP-TPW-Launcher\build\tpw_launcher.exe` (or the folder you chose), also in the Start menu and Search
 - **macOS:** `~/Applications/STP-TPW-Launcher/build/tpw_launcher`, also in Applications as **STP/TPW Launcher**
 - **Linux:** `~/.local/share/STP-TPW-Launcher/build/tpw_launcher`, also in the applications menu
 
