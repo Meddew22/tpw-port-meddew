@@ -31,7 +31,8 @@
 #include "TPCoaster.h"
 #include "TPConfig.h"
 #include "TPEngine.h"
-// TPW_PORT_FIX mods gTpiThemeIsMod/TpiRideScriptStartsSpecial | Mac: no such headers | Port: include/TpiGateFlow.h, include/TpiRideScript.h, the fixes' own headers (tpw-port only) | Why: the fixes' code in this file
+// TPW_PORT_FIX mods gTpiThemeIsMod/TpiRideScriptStartsSpecial/gTpiBins | Mac: no such headers | Port: include/TpiGateFlow.h, include/TpiRideScript.h, include/TpiBins.h, the fixes' own headers (tpw-port only) | Why: the fixes' code in this file
+#include "TpiBins.h"
 #include "TpiGateFlow.h"
 #include "TpiRideScript.h"
 #include "ui_main.h"
@@ -444,6 +445,15 @@ void CObject::CreateRideScript() {
             RSSE_Setvar(script, tpw::kRideScriptVarSpecial, 1);
         }
     }
+    // TPW_PORT_FIX mods CObject::CreateRideScript | Mac: a litter bin's script keeps the variables its file gives | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiBins.h): in the mod's worlds a litter bin (flag 0x40) with converter 34's script (sixteen variables) gets CAPACITY, DIRTY and FIRERISK from the world's TpiBins.sam (tpw::gTpiBins; Theme Park Inc's 20, 15 and 5 when the world has none), as Theme Park Inc's engine sets them, both when it is built and when a park is loaded (SaveLoad.cpp RepairTpiBinScripts); off, an original world or another script, the Mac's | Why: tpw-mods tpi-worlds bins; DIRTY 0 made every use draw flies (tpibins, 2026-11-28)
+    if (tpw::TpiWorldInPlay() && (mFlags & 0x40) != 0) {
+        RSSE_SCRIPT* script = RSSE_GetScriptPointer(static_cast<int32_t>(mF20));
+        if (script != nullptr && tpw::TpiBinScript(script->mVarCount)) {
+            RSSE_Setvar(script, tpw::kTpiBinVarCapacity, tpw::gTpiBins.capacity);
+            RSSE_Setvar(script, tpw::kTpiBinVarDirty, tpw::gTpiBins.dirty);
+            RSSE_Setvar(script, tpw::kTpiBinVarFireRisk, tpw::gTpiBins.fireRisk);
+        }
+    }
 }
 
 // CObject, main app, unit w210 (its test; translated in unit v5L21; the Mac files them under Object.cpp, in pieces): a
@@ -514,6 +524,14 @@ void CObject::FinalDestroy() {
             gWorldMap->RemoveRegionalEffector(static_cast<RegionEffector>(6), tag_IDX_TYPE<IDXTYPEUniqueNameMapId, uint16_t>{InfoCell(this)});
         } else {
             gWorldMap->RemoveRegionalEffector(kRegionEffectorRelief, tag_IDX_TYPE<IDXTYPEUniqueNameMapId, uint16_t>{InfoCell(this)});
+        }
+    }
+    // TPW_PORT_FIX mods CObject::FinalDestroy | Mac: a litter bin has no effector | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiBins.h): in the mod's worlds a dirty litter bin's effector (DIRTYFX set, CObject::UpdateTurn) leaves the map with it; off or an original world, the Mac's | Why: tpw-mods tpi-worlds bins, a sold dirty bin must not leave its smell behind
+    if (tpw::TpiWorldInPlay() && (mFlags & 0x40) != 0) {
+        RSSE_SCRIPT* script = RSSE_GetScriptPointer(static_cast<int32_t>(mF20));
+        if (script != nullptr && tpw::TpiBinScript(script->mVarCount) && RSSE_Getvar(script, tpw::kTpiBinVarDirtyFx) != 0) {
+            gWorldMap->RemoveRegionalEffector(static_cast<RegionEffector>(tpw::kTpiDirtyBinEffector), tag_IDX_TYPE<IDXTYPEUniqueNameMapId, uint16_t>{InfoCell(this)});
+            RSSE_Setvar(script, tpw::kTpiBinVarDirtyFx, 0);
         }
     }
     if (mF50 != 0) SCR_KillScript(static_cast<int32_t>(mF50));
@@ -1629,7 +1647,8 @@ void CObject::RepairFully(tag_IDX_TYPE<IDXTYPEUniqueNameThingId, uint16_t> staff
     } else {
         RSSE_Getvar(script, 7);   // both reads are dead in the original, and so is the script they read
         RSSE_Getvar(script, 4);
-        RSSE_Setvar(script, 4, 0);
+        // TPW_PORT_FIX mods CObject::RepairFully | Mac: the repair clears script variable 4 (the breakdown request) | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiBins.h): in the mod's worlds a litter bin's variable 4 is its CONTENTS and is left alone; off, an original world or any other ride, the Mac's | Why: tpw-mods tpi-worlds bins; a bin never breaks down or wears (CObject::UpdateTurn returns for features first), so this only keeps a repair from emptying it
+        if (!(tpw::TpiWorldInPlay() && (mFlags & 0x40) != 0)) RSSE_Setvar(script, 4, 0);
         DeActivateHoardings(gRideAnimSets[mF1C]);
     }
     OpenRide(this, CanOpen(this));
@@ -1776,6 +1795,8 @@ int32_t CObject::RequiresUpgrade() const {
 // The ride's script variable 4 is the breakdown request (RequestBreakdown sets it to 1, StartFixing to 0), 7 is 1 while the fixing animation plays and 8 is the
 // worn flag (SetWornFlag).
 void CObject::StartFixing() {
+    // TPW_PORT_FIX mods CObject::StartFixing | Mac: clears script variable 4 | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiBins.h): in the mod's worlds a litter bin's variable 4 is its CONTENTS and is left alone; off, an original world or any other ride, the Mac's | Why: tpw-mods tpi-worlds bins, a mechanic must not empty a bin
+    if (tpw::TpiWorldInPlay() && (mFlags & 0x40) != 0) return;
     RSSE_Setvar(RSSE_GetScriptPointer(static_cast<int32_t>(mF20)), 4, 0);
 }
 
@@ -1940,6 +1961,22 @@ void CObject::UpdateTurn() {
             RSSE_Setvar(RSSE_GetScriptPointer(static_cast<int32_t>(mF20)), 0, 2);
         }
     }
+    // TPW_PORT_FIX mods CObject::UpdateTurn | Mac: a litter bin has no effector | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiBins.h): in the mod's worlds a litter bin (flag 0x40) with converter 34's script puts Theme Park World's dirty toilet effect (regional effector 6, whose values are Theme Park Inc's Dirty Bin's) on its cell while it is dirty (CONTENTS at DIRTY or over) and takes it off when it is emptied; DIRTYFX (variable 15, saved with the script, the effector with the map) holds that it is on, so a loaded park carries on; off, an original world or another script, the Mac's | Why: tpw-mods tpi-worlds bins, visitors near a dirty bin are put off as in Theme Park Inc
+    if (tpw::TpiWorldInPlay() && (mFlags & 0x40) != 0) {
+        RSSE_SCRIPT* script = RSSE_GetScriptPointer(static_cast<int32_t>(mF20));
+        if (script != nullptr && tpw::TpiBinScript(script->mVarCount)) {
+            const bool dirty = tpw::TpiBinDirty(RSSE_Getvar(script, tpw::kTpiBinVarContents), RSSE_Getvar(script, tpw::kTpiBinVarDirty));
+            const int32_t step = tpw::TpiBinEffectorStep(dirty, RSSE_Getvar(script, tpw::kTpiBinVarDirtyFx));
+            const tag_IDX_TYPE<IDXTYPEUniqueNameMapId, uint16_t> cell{InfoCell(this)};
+            if (step > 0) {
+                gWorldMap->AddRegionalEffector(static_cast<RegionEffector>(tpw::kTpiDirtyBinEffector), cell);
+                RSSE_Setvar(script, tpw::kTpiBinVarDirtyFx, 1);
+            } else if (step < 0) {
+                gWorldMap->RemoveRegionalEffector(static_cast<RegionEffector>(tpw::kTpiDirtyBinEffector), cell);
+                RSSE_Setvar(script, tpw::kTpiBinVarDirtyFx, 0);
+            }
+        }
+    }
     if (mState == 3 || mState == 4) return;
     if (mState != 1 && mF64 != 0 && (gWorld->mTurn & 7) == 0) {
         RSSE_SCRIPT* script = RSSE_GetScriptPointer(static_cast<int32_t>(mF20));
@@ -1977,6 +2014,8 @@ void CObject::UpdateTurn() {
 
 void CObject::RequestBreakdown() {
     CTRACE(2, kRequestedBreakdown);
+    // TPW_PORT_FIX mods CObject::RequestBreakdown | Mac: sets script variable 4 to 1 | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiBins.h): in the mod's worlds a litter bin's variable 4 is its CONTENTS and is left alone; off, an original world or any other ride, the Mac's | Why: tpw-mods tpi-worlds bins; the debug key and the bankruptcy's breakdowns of every ride with flag 4 must not fill a bin
+    if (tpw::TpiWorldInPlay() && (mFlags & 0x40) != 0) return;
     RSSE_Setvar(RSSE_GetScriptPointer(static_cast<int32_t>(mF20)), 4, 1);
 }
 

@@ -65,7 +65,8 @@
 #include "TpiObstacleShut.h"
 #include "TpiTunnelTop.h"
 #include "tb_hfield.h"
-// TPW_PORT_FIX mods TpiOutside/TpiSaveRepair | Mac: no such headers | Port: include/TpiOutside.h, include/TpiSaveRepair.h, the fixes' own headers (tpw-port only) | Why: the fixes' code in this file
+// TPW_PORT_FIX mods TpiOutside/TpiSaveRepair/gTpiBins | Mac: no such headers | Port: include/TpiOutside.h, include/TpiSaveRepair.h, include/TpiBins.h, the fixes' own headers (tpw-port only) | Why: the fixes' code in this file
+#include "TpiBins.h"
 #include "TpiOutside.h"
 #include "TpiSaveRepair.h"
 #include "UI_Base.h"
@@ -1260,6 +1261,46 @@ void RepairTpiRideScripts() {
 }  // namespace
 
 namespace {
+// TPW_PORT_FIX mods RepairTpiBinScripts | Mac: no such pass | Port: TPW_MOD_HOOK tpi_worlds (include/TpiBins.h): in one of the mod's worlds, each placed litter bin (flag 0x40) whose saved script is not converter 34's is given it (its old script killed with its flies, CObject::CreateRideScript started again), keeping Theme Park Inc's own script's contents up to the bin's capacity; a bin with converter 34's script gets CAPACITY, DIRTY and FIRERISK from the world's TpiBins.sam again | Why: see CSaveLoad::PostLoadOperations, below
+// Each bin's script was saved and read back whole (RSSE_Save, RSSE_Load) with the program it was started with, so a park
+// saved before converter 34 kept Theme Park Inc's bins (a flies emitter on every use from the first) or converter 33's
+// (nothing kept). The new script starts as a placed bin's does: it plays the bin's build animation once, as when it was
+// placed. The count goes to the log.
+void RepairTpiBinScripts() {
+    if (!tpw::TpiWorldInPlay()) return;
+    int32_t given = 0;
+    for (CThingArrayEntry* entry = gUsedThingHead; entry != nullptr; entry = entry->mNextUsed) {
+        CThing* thing = static_cast<CThing*>(entry->mThing);
+        if (thing == nullptr || thing->mDead != 0 || thing->mKind != 3) continue;
+        CObject* object = reinterpret_cast<CObject*>(thing);
+        if ((object->mFlags & 0x40) == 0 || object->mF20 == 0) continue;
+        RSSE_SCRIPT* script = RSSE_GetScriptPointer(static_cast<int32_t>(object->mF20));
+        if (script == nullptr || script->mVars.get() == nullptr) continue;
+        if (!tpw::TpiBinNeedsNewScript(script->mVarCount)) {
+            RSSE_Setvar(script, tpw::kTpiBinVarCapacity, tpw::gTpiBins.capacity);
+            RSSE_Setvar(script, tpw::kTpiBinVarDirty, tpw::gTpiBins.dirty);
+            RSSE_Setvar(script, tpw::kTpiBinVarFireRisk, tpw::gTpiBins.fireRisk);
+            continue;
+        }
+        const int32_t oldVars = script->mVarCount;
+        const int32_t oldContents = oldVars > tpw::kTpiBinVarContents ? script->mVars.get()[tpw::kTpiBinVarContents] : 0;
+        RSSE_KillScript(static_cast<int32_t>(object->mF20), 0);
+        object->mF20 = 0;
+        object->CreateRideScript();
+        RSSE_SCRIPT* fresh = RSSE_GetScriptPointer(static_cast<int32_t>(object->mF20));
+        if (fresh == nullptr || !tpw::TpiBinScript(fresh->mVarCount)) continue;
+        const int32_t kept = tpw::TpiBinKeptContents(oldVars, oldContents, tpw::gTpiBins.capacity);
+        RSSE_Setvar(fresh, tpw::kTpiBinVarContents, kept);
+        SamsUtilities::UDebug("port: tpi-worlds: bin %d (type %d) saved with a %d variable script: given converter 34's, contents %d",
+                              static_cast<int>(thing->GetThingId().mIndex), static_cast<int>(object->mObjectType),
+                              static_cast<int>(oldVars), static_cast<int>(kept));
+        ++given;
+    }
+    if (given != 0) SamsUtilities::UDebug("port: tpi-worlds: %d placed bins given converter 34's script", static_cast<int>(given));
+}
+}  // namespace
+
+namespace {
 // TPW_PORT_FIX mods RepairTpiBumperIds | Mac: no such pass | Port: TPW_MOD_HOOK tpi_worlds (include/TpiBumperKind.h): in one of the mod's worlds, each placed ride whose saved bumper ride id (mTrackRideHandle) has a kind outside Theme Park World's -1 to -14 gets the id BMP_Load rebuilt its ride under (tpw::TpiBumperLoadId) | Why: see CSaveLoad::PostLoadOperations, below
 // BMP_Load already read the ride's chunks under the new id (ReadRideId, src/game/rides/BumperRide.cpp); this is the
 // other place the id is kept, which the ride's script commands (BMP_LAUNCH and the rest, rsse.cpp) and the camera pass on.
@@ -1346,6 +1387,8 @@ void CSaveLoad::PostLoadOperations() {
     RepairTpiLostHoardingPosts();
     // TPW_PORT_FIX mods CSaveLoad::PostLoadOperations | Mac: (none: a park keeps each ride's script as it saved it) | Port: TPW_MOD_HOOK tpi_worlds: in one of the mod's worlds, each placed ride whose animation set has an O group and whose saved script has SPECIAL still 0 gets it, as a ride placed now starts with it (RepairTpiRideScripts, include/TpiSaveRepair.h) | Why: the mod's 0.5.2 sets SPECIAL only when a ride is placed (CObject::CreateRideScript), and a park keeps each script with its variables, so Golden Ticket rides placed before it (the maintainer's Diving Bell Drop in Polar Zone) still looped their O animation: crane and bell hidden, no riders, the queue stuck; off, or an original world, a park loads as it was saved
     RepairTpiRideScripts();
+    // TPW_PORT_FIX mods CSaveLoad::PostLoadOperations | Mac: (none: a park keeps each ride's script as it saved it) | Port: TPW_MOD_HOOK tpi_worlds: in one of the mod's worlds, each placed litter bin whose saved script is not converter 34's is given it, keeping what Theme Park Inc's own script held, and every bin gets the world's LitterBin values (RepairTpiBinScripts, include/TpiBins.h) | Why: the mod's converter 34 makes its bins fill, get dirty and be emptied by handymen, but a park keeps each script with its program, so bins placed before it kept Theme Park Inc's script (DIRTY 0: a flies emitter on every use; slappyhead, Discord) or converter 33's (nothing kept, never dirty); off, or an original world, a park loads as it was saved
+    RepairTpiBinScripts();
     // TPW_PORT_FIX mods CSaveLoad::PostLoadOperations | Mac: (none: a ride's object keeps the bumper ride id it saved) | Port: TPW_MOD_HOOK tpi_worlds: in one of the mod's worlds, each placed ride whose saved bumper ride id has a kind outside Theme Park World's -1 to -14 gets the id BMP_Load rebuilt the ride under, the stand-in's kind -6 with its index (RepairTpiBumperIds, include/TpiBumperKind.h) | Why: before 0.5.2 the mod's The Scorpions was built from the 208 bytes past gRideTemplates and kept that word as its kind, so parks saved with it rebuilt the ride from far outside the table on loading; BMP_Load now rebuilds it as the bumper cars it is built as since 0.5.2, and its object must name it by the same id; off, or an original world, a park loads as it was saved
     RepairTpiBumperIds();
     gGameWorld->GetControlManager()->CheckAllControlsInitialised();

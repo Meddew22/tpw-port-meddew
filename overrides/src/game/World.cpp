@@ -46,7 +46,8 @@
 #include "TPCoaster.h"
 #include "TPEngine.h"
 #include "TPGlobals.h"
-// TPW_PORT_FIX mods gTpiThemeIsMod/gTpiPeeps/gTpiLake/TpiOutside/gTpiUmbrellas | Mac: no such headers | Port: include/TpiGateFlow.h, include/TpiGenerations.h, include/TpiGreatLake.h, include/TpiOutside.h, include/TpiUmbrellas.h, the fixes' own headers (tpw-port only) | Why: the fixes' code in this file
+// TPW_PORT_FIX mods gTpiThemeIsMod/gTpiPeeps/gTpiLake/TpiOutside/gTpiUmbrellas/gTpiBins | Mac: no such headers | Port: include/TpiGateFlow.h, include/TpiGenerations.h, include/TpiGreatLake.h, include/TpiOutside.h, include/TpiUmbrellas.h, include/TpiBins.h, the fixes' own headers (tpw-port only) | Why: the fixes' code in this file
+#include "TpiBins.h"
 #include "TpiGateFlow.h"
 #include "TpiGenerations.h"
 #include "TpiGreatLake.h"
@@ -416,6 +417,18 @@ bool CWorld::SetupNewLevel(char* levelFolder) {
             int32_t loaded = 0;
             if (LbFile_Load(buffer, text.data(), static_cast<uint32_t>(length), &loaded).Succeeded())
                 tpw::TpiParsePeeps(text.data(), text.size(), tpw::gTpiPeeps);
+        }
+    }
+    // TPW_PORT_FIX mods CWorld::SetupNewLevel | Mac: none | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiBins.h): with the mod on, reads the level's TpiBins.sam (Theme Park Inc's litter bin values, which the converter writes into each of the mod's worlds only) into tpw::gTpiBins, never into the balance table; a level without the file leaves it not loaded | Why: tpw-mods tpi-worlds bins, a bin gets dirty at Theme Park Inc's LitterBin.Dirty | Off: the table stays not loaded, no file is read
+    tpw::gTpiBins = tpw::TpiBinTable{};
+    if (gModTpiWorlds) {
+        std::sprintf(buffer, "%s:%s", levelFolder, tpw::kTpiBinsFile);
+        const int32_t length = LbFile_GetLength(buffer);
+        if (length > 0) {
+            std::string text(static_cast<size_t>(length), '\0');
+            int32_t loaded = 0;
+            if (LbFile_Load(buffer, text.data(), static_cast<uint32_t>(length), &loaded).Succeeded())
+                tpw::TpiParseBins(text.data(), text.size(), tpw::gTpiBins);
         }
     }
     // TPW_PORT_FIX mods CWorld::SetupNewLevel | Mac: none | Port: TPW_MOD_HOOK tpi_worlds (gModTpiWorlds, include/TpiUmbrellas.h): with the mod on, reads the level's TpiUmbrellas.sam (its umbrella shops and Theme Park Inc's umbrella values, which the converter writes into each of the mod's worlds only) into tpw::gTpiUmbrellas, and points tpw::gTpiUmbrellaSpawn at the umbrella's script maker, tpw::gTpiCameraAt at the camera and tpw::gTpiThirdPersonAt at gESPThirdPerson; a level without the file leaves it not loaded | Why: tpw-mods tpi-worlds umbrellas | Off: the table stays not loaded, no file is read

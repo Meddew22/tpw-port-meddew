@@ -84,6 +84,7 @@ set(TPW_PORT_ONLY_HEADERS
     include/Ps2Characters.h
     include/RideBadges.h
     include/SavedRideTypes.h
+    include/TpiBins.h
     include/TpiBumperKind.h
     include/TpiDoorway.h
     include/TpiFenceBuild.h
@@ -904,6 +905,12 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
     add_executable(tpw_host_tpi_great_lake ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_tpi_great_lake.cpp)
     target_include_directories(tpw_host_tpi_great_lake PRIVATE ${TPW_INCLUDE_DIR})
     add_test(NAME tpi_great_lake COMMAND tpw_host_tpi_great_lake)
+    # Its litter bins (include/TpiBins.h): TpiBins.sam read, which dirty bins a handyman takes, his walk and sweep, the
+    # dirty effector, the contents an older script keeps on loading, and a small park that plays the same saved and
+    # loaded mid-job, a deleted bin among it.
+    add_executable(tpw_host_tpi_bins ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_tpi_bins.cpp)
+    target_include_directories(tpw_host_tpi_bins PRIVATE ${TPW_INCLUDE_DIR})
+    add_test(NAME tpi_bins COMMAND tpw_host_tpi_bins)
   endif()
   # A map or track cell found by its 1 based id (include/CellIdLookup.h): the id 0 lands one cell before the grid, inside
   # the world, as the Mac's 32 bit sum puts it, and map cell 0's thing list is empty, without game data. The original
