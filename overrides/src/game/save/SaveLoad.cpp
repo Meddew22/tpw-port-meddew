@@ -1568,6 +1568,11 @@ int32_t CSaveLoad::LoadModules(bfl::FileSystem::CFile& file, LoadType type) {
         DEBUG_MESSAGE("RSSE scripts failed to load", 0);
         return 0;
     }
+    // TPW_PORT_FIX coaster_scream CSaveLoad::LoadModules | Mac: restores each ride script's runtime scream handle
+    // | Port: forgets it after loading the script record | Why: the old handle names an audio placeholder from the
+    // saved sound block or another sound in the new session, and can keep an orphaned scream alive or stop an
+    // unrelated event (reported by @Meddew22)
+    for (RSSE_SCRIPT* script = gRSSEState.mScripts; script != nullptr; script = script->mNext) script->mFCC[1] = 0;
     CTRACE(2, "RSSE: loaded %d bytes\n", LbFile_GetPosition(handle) - start);
 
     // camera

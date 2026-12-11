@@ -2,6 +2,10 @@
 
 ## 0.6.6 (not released yet)
 
+### Bug Fixes
+
+- Fixed visitors' screams continuing after a roller coaster was deleted, including screams already stored in an affected park. (Thanks @Meddew22)
+
 ## 0.6.5 (2026-11-28)
 
 ### New Features

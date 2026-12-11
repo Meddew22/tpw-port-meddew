@@ -201,7 +201,15 @@ void DestroyCoasterTrains(tag_sCoasterInstance* instance) {
     instance->mHeads = nullptr;
     if (instance->mTrains != nullptr) {
         for (uint32_t i = 0; i < static_cast<uint32_t>(type->mF2E8); ++i) {
-            if ((train->mFlags & 2) != 0) DeactivateCoasterTrain(instance, train);
+            if ((train->mFlags & 2) != 0) {
+                DeactivateCoasterTrain(instance, train);
+            } else {
+                // TPW_PORT_FIX coaster_scream DestroyCoasterTrains | Mac: an inactive train is freed without stopping
+                // its sounds | Port: every train releases its sounds before the train block is freed | Why: a train can
+                // retain a scream handle after its active bit has changed, so deletion must not leave the sound with no
+                // owner (reported by @Meddew22)
+                StopTrainSounds(instance, train);
+            }
             sCarInstance* car = train->mCars;
             const tag_sCoasterType* trainType = train->mType;
             for (uint32_t j = 0; j < static_cast<uint32_t>(trainType->mF2F4); ++j) {
@@ -732,12 +740,18 @@ int32_t LoadTrainsAndCars(void* file, tag_sCoasterInstance* instance) {
         }
         uint32_t flags;
         std::memcpy(&flags, record + kRecFlags, sizeof flags);
-        train->mFlags = flags;
+        // TPW_PORT_FIX coaster_scream LoadTrainsAndCars | Mac: keeps the runtime "screaming" flag from the save even
+        // though the scream handle itself is not saved | Port: clears that transient flag and starts with no scream
+        // handles | Why: old parks can retain a group-scream state after the sound has been lost; a load should let the
+        // train start the scream again instead of moving handle zero (reported by @Meddew22)
+        train->mFlags = flags & ~0x100u;
         train->mCarsInUse = record[kRecCarsInUse];
         std::memcpy(&train->mPosition, record + kRecPosition, sizeof(float));
         std::memcpy(&train->mF38, record + kRecF38, sizeof(uint32_t));
         std::memcpy(&train->mF64, record + kRecF64, sizeof(int32_t));
         std::memcpy(&train->mF68, record + kRecF68, sizeof(int32_t));
+        train->mF6C = 0;
+        train->mF70 = 0;
         uint16_t f10;
         std::memcpy(&f10, record + kRecF10, sizeof f10);
         train->mF10 = f10;
